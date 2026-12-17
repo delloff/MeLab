@@ -1,0 +1,172 @@
+// MeLab — хранилище: localStorage + операции + undo.
+import { buildSeed } from './data.js';
+const KEY = 'melab.db.v1';
+export let DB;
+const listeners = {};
+export const Bus = {
+  on(e, f){ (listeners[e] = listeners[e] || []).push(f) },
+  emit(e, d){ (listeners[e] || []).forEach(f => { try { f(d) } catch (err) { console.error(err) } }) },
+};
+let saveT;
+export function save(){ clearTimeout(saveT); saveT = setTimeout(() => {
+  try { localStorage.setItem(KEY, JSON.stringify(DB)) } catch (e) { console.warn('save', e) }
+}, 250)}
+export function initStore(){
+  try { const raw = localStorage.getItem(KEY); DB = raw ? JSON.parse(raw) : buildSeed();
+    if (!DB || DB.v !== 1) DB = buildSeed();
+  } catch { DB = buildSeed() }
+  DB.favs = DB.favs || {}; DB.plays = DB.plays || {}; DB.added = DB.added || {};
+  DB.settings = Object.assign({ vol: .8, muted: false, roots: [], mpcPort: 13579 }, DB.settings);
+  normalizeLibrary();
+  save();
+}
+export const uid = p => p + Math.random().toString(36).slice(2, 9);
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}` };
+export const hrs = n => (Math.round((n || 0) * 10) / 10).toLocaleString('ru-RU') + ' ч';
+export const snap = () => JSON.stringify(DB);
+export function restore(s){ try { DB = JSON.parse(s); save(); Bus.emit('change') } catch {} }
+export const byId = (arr, id) => DB[arr].find(x => x.id === id);
+// слияние дублей альбомов/артистов у импортированной музыки (одна папка = один альбом)
+export function normalizeLibrary(){
+  let changed = false;
+  const dirOf = a => {
+    const t = DB.tracks.find(x => x.album === a.id && x.rel);
+    if (!t) return '';
+    return t.rel.split(/[\\/]/).slice(0, -1).join('/').replace(/\/(?:cd|disc|диск)\s*\d+$/i, '');
+  };
+  const groups = new Map();
+  for (const a of DB.albums) {
+    if (a.src !== 'file') continue;
+    const k = (a.root || '') + '::' + dirOf(a) + '::' + a.title.toLowerCase() + '::' + (a.year || 0);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(a);
+  }
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const keep = list[0];
+    for (const dup of list.slice(1)) {
+      DB.tracks.forEach(t => { if (t.album === dup.id) t.album = keep.id });
+      DB.albums = DB.albums.filter(a => a.id !== dup.id);
+      changed = true;
+    }
+  }
+  for (const a of DB.albums) {
+    if (a.src !== 'file') continue;
+    const trs = DB.tracks.filter(t => t.album === a.id);
+    if (!trs.length) continue;
+    const counts = new Map();
+    trs.forEach(t => { if (byId('artists', t.artist)) counts.set(t.artist, (counts.get(t.artist) || 0) + 1) });
+    let bestId = a.artist, bestN = -1;
+    for (const [id, n] of counts) {
+      const nm = byId('artists', id)?.name || '';
+      const bn = byId('artists', bestId)?.name || '';
+      if (n > bestN || (n === bestN && nm.length < bn.length)) { bestId = id; bestN = n }
+    }
+    let bestName = byId('artists', bestId)?.name || '';
+    if (bestName.includes('&')) {
+      for (const [id] of counts) { const nm = byId('artists', id)?.name || '';
+        if (nm.length < bestName.length && bestName.startsWith(nm)) { bestId = id; bestName = nm; break } }
+    }
+    if (a.artist !== bestId) { a.artist = bestId; changed = true }
+    trs.forEach(t => { if (t.artist !== bestId) { t.artist = bestId; changed = true } });
+  }
+  const before = DB.artists.length;
+  DB.artists = DB.artists.filter(ar => DB.albums.some(a => a.artist === ar.id));
+  if (DB.artists.length !== before) changed = true;
+  if (changed) save();
+  return changed;
+}
+export const artistOf = a => byId('artists', a.artist);
+export const albumOf = t => byId('albums', t.album);
+export const rating = id => DB.ratings[id] || 0;
+export function rate(id, n){ DB.ratings[id] = n; save(); Bus.emit('change') }
+export const tagsOf = id => (DB.itemTags[id] || []).map(t => byId('tags', t)).filter(Boolean);
+export function hasTag(id, tid){ return (DB.itemTags[id] || []).includes(tid) }
+export function toggleTag(id, tid){ const a = DB.itemTags[id] = DB.itemTags[id] || [];
+  const i = a.indexOf(tid); i >= 0 ? a.splice(i, 1) : a.push(tid); save(); Bus.emit('change') }
+export function setTags(id, tids){ DB.itemTags[id] = [...tids]; save(); Bus.emit('change') }
+export function addTag(name, color){ const t = { id: uid('tg'), name: name.trim(), color: color || '#a855f7' };
+  DB.tags.push(t); save(); Bus.emit('change'); return t }
+export function renameTag(tid, name, color){ const t = byId('tags', tid); if (!t) return;
+  t.name = name.trim() || t.name; if (color) t.color = color; save(); Bus.emit('change') }
+export function mergeTag(src, dst){ if (src === dst) return;
+  for (const id in DB.itemTags) { const a = DB.itemTags[id];
+    if (a.includes(src)) { DB.itemTags[id] = [...new Set(a.map(x => x === src ? dst : x))] } }
+  DB.playlists.forEach(p => { if (p.rules) { p.rules.all = (p.rules.all || []).map(x => x === src ? dst : x);
+    p.rules.any = (p.rules.any || []).map(x => x === src ? dst : x) } });
+  DB.tags = DB.tags.filter(t => t.id !== src); save(); Bus.emit('change') }
+export function delTag(tid){ DB.tags = DB.tags.filter(t => t.id !== tid);
+  for (const id in DB.itemTags) DB.itemTags[id] = DB.itemTags[id].filter(x => x !== tid);
+  DB.playlists.forEach(p => { if (p.rules) { p.rules.all = (p.rules.all || []).filter(x => x !== tid);
+    p.rules.any = (p.rules.any || []).filter(x => x !== tid) } });
+  save(); Bus.emit('change') }
+export function tagCount(tid){ let n = 0; for (const id in DB.itemTags) if (DB.itemTags[id].includes(tid)) n++; return n }
+// --- плейлисты ---
+export function createPl(name, type, rules){ const p = { id: uid('pl'), name: name.trim() || 'Новый плейлист',
+  type, seed: Math.floor(Math.random() * 999), trackIds: [], rules: type === 'smart' ? (rules || { all: [], any: [], genre: '', y0: '', y1: '', minRating: '', fmt: '', sort: 'title', limit: 50 }) : undefined };
+  DB.playlists.push(p); save(); Bus.emit('change'); return p }
+export function delPl(id){ DB.playlists = DB.playlists.filter(p => p.id !== id); save(); Bus.emit('change') }
+export function addToPl(id, tids){ const p = byId('playlists', id); if (!p || p.type !== 'manual') return;
+  const have = new Set(p.trackIds); tids.forEach(t => { if (!have.has(t)) p.trackIds.push(t) }); save(); Bus.emit('change') }
+export function reorderPl(id, from, to){ const p = byId('playlists', id); if (!p || p.type !== 'manual') return;
+  const [m] = p.trackIds.splice(from, 1); p.trackIds.splice(to, 0, m); save(); Bus.emit('change') }
+export function removeFromPl(id, idx){ const p = byId('playlists', id); if (!p) return;
+  p.trackIds.splice(idx, 1); save(); Bus.emit('change') }
+export function plTracks(p){
+  if (p.type === 'manual') return p.trackIds.map(id => byId('tracks', id)).filter(Boolean);
+  const r = p.rules || {}; let list = DB.tracks.filter(t => {
+    const al = albumOf(t); if (!al) return false;
+    const at = DB.itemTags[al.id] || [], tt = DB.itemTags[t.id] || [];
+    const all = [...at, ...tt];
+    if (r.all?.length && !r.all.every(x => all.includes(x))) return false;
+    if (r.any?.length && !r.any.some(x => all.includes(x))) return false;
+    if (r.genre && t.genre !== r.genre && al.genre !== r.genre) return false;
+    if (r.y0 && t.year < +r.y0) return false;
+    if (r.y1 && t.year > +r.y1) return false;
+    if (r.minRating && rating(al.id) < +r.minRating) return false;
+    if (r.fmt && t.fmt !== r.fmt) return false;
+    return true;
+  });
+  const s = r.sort || 'title';
+  list.sort((a, b) => s === 'year' ? b.year - a.year : s === 'rating' ? rating(b.album) - rating(a.album)
+    : s === 'random' ? (a.seed % 97) - (b.seed % 97) : a.title.localeCompare(b.title, 'ru'));
+  if (r.limit) list = list.slice(0, +r.limit);
+  return list;
+}
+export const incPlay = tid => { DB.plays[tid] = (DB.plays[tid] || 0) + 1; save() };
+export const toggleFav = tid => { DB.favs[tid] ? delete DB.favs[tid] : DB.favs[tid] = 1; save(); Bus.emit('change') };
+// --- CRUD сущностей ---
+export function addGame(o){ const g = { id: uid('g'), seed: Math.floor(Math.random() * 9999), hours: 0, last: 0, src: 'manual', ...o };
+  DB.games.push(g); DB.added[g.id] = Date.now(); save(); Bus.emit('change'); return g }
+export function updGame(id, o){ Object.assign(byId('games', id) || {}, o); save(); Bus.emit('change') }
+export function delGame(id){ DB.games = DB.games.filter(g => g.id !== id); save(); Bus.emit('change') }
+export function addMovie(o){ const m = { id: uid('m'), seed: Math.floor(Math.random() * 9999), resume: 0, watched: false, src: 'manual',
+  audio: ['Русский дубляж 5.1', 'English 5.1'], subs: ['Русские', 'English', 'Выкл'], audioIdx: 0, subIdx: 0, ...o };
+  DB.movies.push(m); DB.added[m.id] = Date.now(); save(); Bus.emit('change'); return m }
+export function updMovie(id, o){ Object.assign(byId('movies', id) || {}, o); save(); Bus.emit('change') }
+export function delMovie(id){ DB.movies = DB.movies.filter(m => m.id !== id); save(); Bus.emit('change') }
+export function delAlbum(id){ DB.tracks = DB.tracks.filter(t => t.album !== id);
+  DB.albums = DB.albums.filter(a => a.id !== id);
+  DB.playlists.forEach(p => { if (p.trackIds) p.trackIds = p.trackIds.filter(t => byId('tracks', t)) });
+  DB.artists = DB.artists.filter(a => DB.albums.some(al => al.artist === a.id));
+  save(); Bus.emit('change') }
+export function delPhoto(id){ DB.photos = DB.photos.filter(p => p.id !== id); save(); Bus.emit('change') }
+export function startSession(gid){ DB.session = { g: gid, start: Date.now() }; save(); Bus.emit('change') }
+export function stopSession(){ if (!DB.session) return 0;
+  const g = byId('games', DB.session.g); const sec = (Date.now() - DB.session.start) / 1000;
+  if (g) { g.hours = (g.hours || 0) + sec / 3600; g.last = Date.now() }
+  DB.session = null; save(); Bus.emit('change'); return sec }
+export function removeDemo(){
+  const demo = new Set();
+  for (const arr of ['tracks', 'albums', 'artists', 'movies', 'games', 'photos', 'photoAlbums'])
+    DB[arr].forEach(x => { if (x.src === 'demo') demo.add(x.id) });
+  for (const arr of ['tracks', 'albums', 'movies', 'games', 'photos', 'photoAlbums'])
+    DB[arr] = DB[arr].filter(x => x.src !== 'demo');
+  DB.artists = DB.artists.filter(a => a.src !== 'demo' && DB.albums.some(al => al.artist === a.id));
+  DB.playlists.forEach(p => { if (p.trackIds) p.trackIds = p.trackIds.filter(id => !demo.has(id)) });
+  for (const map of [DB.ratings, DB.itemTags, DB.plays, DB.favs, DB.added])
+    for (const id of Object.keys(map)) if (demo.has(id)) delete map[id];
+  save(); Bus.emit('change');
+}

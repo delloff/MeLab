@@ -1,0 +1,332 @@
+# MeLab — локальный сервер: сканирует папки по пути, читает теги, стримит файлы.
+import http.server, socketserver, json, os, re, threading, webbrowser, sys, mimetypes
+from urllib.parse import urlparse, parse_qs, unquote
+
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+ROOTS_FILE = 'roots.json'
+
+def load_roots():
+    try:
+        with open(ROOTS_FILE, 'r', encoding='utf-8') as f: return json.load(f)
+    except Exception: return []
+def save_roots(r):
+    with open(ROOTS_FILE, 'w', encoding='utf-8') as f: json.dump(r, f, ensure_ascii=False, indent=2)
+def norm(p): return os.path.normcase(os.path.abspath(p))
+def allowed(p):
+    p = norm(p)
+    for r in load_roots():
+        rp = norm(r['path'])
+        if p == rp or p.startswith(rp + os.sep): return True
+    return False
+
+def sync(b): return (b[0]<<21)|(b[1]<<14)|(b[2]<<7)|b[3]
+def dec(b, enc):
+    try:
+        if enc==0: return b.decode('latin1')
+        if enc==1: return b.decode('utf-16')
+        if enc==2: return b.decode('utf-16be')
+        return b.decode('utf-8')
+    except Exception: return ''
+
+def mp3_tags(path):
+    out={}
+    try:
+        with open(path,'rb') as f:
+            head=f.read(10)
+            if head[:3]!=b'ID3': return out
+            ver=head[3]; size=sync(head[6:10]); buf=f.read(size)
+        o=0
+        while o+10<len(buf):
+            fid=buf[o:o+4]
+            if not re.match(rb'[A-Z0-9]{4}',fid): break
+            fs=sync(buf[o+4:o+8]) if ver==4 else int.from_bytes(buf[o+4:o+8],'big')
+            if fs<=0 or o+10+fs>len(buf): break
+            body=buf[o+10:o+10+fs]; fid=fid.decode('latin1')
+            if fid in ('TIT2','TPE1','TPE2','TALB','TCON','TRCK','TDRC','TYER'):
+                txt=dec(body[1:],body[0]).replace('\0','').strip()
+                if fid=='TIT2': out['title']=txt
+                if fid=='TPE1': out['artist']=txt
+                if fid=='TPE2': out['albumartist']=txt
+                if fid=='TALB': out['album']=txt
+                if fid=='TCON': out['genre']=txt
+                if fid=='TRCK': out['no']=int(re.sub(r'\D.*','',txt) or 0)
+                if fid in ('TDRC','TYER'): out['year']=int(re.sub(r'\D.*','',txt) or 0)
+            o+=10+fs
+    except Exception: pass
+    return out
+
+def flac_tags(path):
+    out={}
+    try:
+        with open(path,'rb') as f:
+            if f.read(4)!=b'fLaC': return out
+            while True:
+                hdr=f.read(4)
+                if len(hdr)<4: break
+                t=hdr[0]&0x7f; last=hdr[0]&0x80; ln=int.from_bytes(hdr[1:4],'big')
+                body=f.read(ln)
+                if t==0 and len(body)>=18:
+                    sr=(body[10]<<12)|(body[11]<<4)|(body[12]>>4)
+                    total=((body[13]&0x0f)<<32)+(body[14]<<24)+(body[15]<<16)+(body[16]<<8)+body[17]
+                    if sr: out['dur']=round(total/sr)
+                if t==4:
+                    p=4; vl=int.from_bytes(body[0:4],'little'); p=4+vl
+                    n=int.from_bytes(body[p:p+4],'little'); p+=4
+                    for _ in range(n):
+                        l=int.from_bytes(body[p:p+4],'little'); p+=4
+                        s=body[p:p+l].decode('utf-8','ignore'); p+=l
+                        if '=' not in s: continue
+                        k,v=s.split('=',1); k=k.upper()
+                        if k=='TITLE': out['title']=v
+                        if k=='ARTIST': out['artist']=v
+                        if k in ('ALBUMARTIST','ALBUM ARTIST'): out['albumartist']=v
+                        if k=='ALBUM': out['album']=v
+                        if k=='GENRE': out['genre']=v
+                        if k=='TRACKNUMBER': out['no']=int(re.sub(r'\D.*','',v) or 0)
+                        if k in ('DATE','YEAR'): out['year']=int(re.sub(r'\D.*','',v) or 0)
+                if last: break
+    except Exception: pass
+    return out
+
+def tags(path):
+    e=path.lower().rsplit('.',1)[-1]
+    if e=='mp3': return mp3_tags(path)
+    if e=='flac': return flac_tags(path)
+    return {}
+
+def extract_cover(path):
+    e=path.lower().rsplit('.',1)[-1]
+    try:
+        with open(path,'rb') as f:
+            if e=='mp3':
+                head=f.read(10)
+                if head[:3]!=b'ID3': return None,None
+                ver=head[3]; size=sync(head[6:10]); buf=f.read(size)
+                o=0
+                while o+10<len(buf):
+                    fid=buf[o:o+4]
+                    if not re.match(rb'[A-Z0-9]{4}',fid): break
+                    fs=sync(buf[o+4:o+8]) if ver==4 else int.from_bytes(buf[o+4:o+8],'big')
+                    body=buf[o+10:o+10+fs]
+                    if fid==b'APIC':
+                        p=1
+                        while p<len(body) and body[p]!=0: p+=1
+                        mime=body[1:p].decode('latin1') or 'image/jpeg'; p+=2
+                        enc=body[0]
+                        if enc in (1,2):
+                            while p+1<len(body) and not(body[p]==0 and body[p+1]==0): p+=2
+                            p+=2
+                        else:
+                            while p<len(body) and body[p]!=0: p+=1
+                            p+=1
+                        return mime, body[p:]
+                    o+=10+fs
+            if e=='flac':
+                if f.read(4)!=b'fLaC': return None,None
+                while True:
+                    hdr=f.read(4)
+                    if len(hdr)<4: break
+                    t=hdr[0]&0x7f; last=hdr[0]&0x80; ln=int.from_bytes(hdr[1:4],'big')
+                    body=f.read(ln)
+                    if t==6:
+                        p=4; ml=int.from_bytes(body[p:p+4],'big'); p+=4
+                        mime=body[p:p+ml].decode('latin1','ignore'); p+=ml
+                        dl=int.from_bytes(body[p:p+4],'big'); p+=4+dl; p+=16
+                        il=int.from_bytes(body[p:p+4],'big'); p+=4
+                        return mime or 'image/jpeg', body[p:p+il]
+                    if last: break
+    except Exception: pass
+    return None,None
+
+AUDIO={'mp3','flac','m4a','ogg','wav','opus'}
+VIDEO={'mp4','webm','m4v','mkv','avi','mov'}
+IMG={'jpg','jpeg','png','webp','gif','avif'}
+PICN=['cover.jpg','folder.jpg','front.jpg','album.jpg','poster.jpg','cover.png','folder.png','front.png','album.png','poster.png']
+def ext(n): return n.rsplit('.',1)[-1].lower()
+def folder_info(folder):
+    m=re.match(r'^(.+?)\s*-\s*(\d{4})\s*-\s*(.+?)(?:\s*\([^)]*\))?\s*$',folder)
+    if m: return {'artist':m.group(1).strip(),'year':int(m.group(2)),'album':m.group(3).strip()}
+    return {'artist':'','year':0,'album':folder}
+def find_pic(dirpath):
+    try: names=os.listdir(dirpath)
+    except Exception: return None
+    low={n.lower():n for n in names}
+    for n in PICN:
+        if n in low: return os.path.join(dirpath,low[n])
+    kw=[n for n in names if ext(n) in IMG and re.search(r'cover|front|folder|album|art|thumb',n,re.I)]
+    if kw: return os.path.join(dirpath,kw[0])
+    imgs=[n for n in names if ext(n) in IMG]
+    if imgs:
+        best=max(imgs,key=lambda n:os.path.getsize(os.path.join(dirpath,n)))
+        return os.path.join(dirpath,best)
+    return None
+
+def scan_music(root):
+    buckets={}
+    for dirpath,dirs,files in os.walk(root):
+        dirs[:]=[d for d in dirs if not d.startswith('.')]
+        for fn in files:
+            if ext(fn) not in AUDIO: continue
+            p=os.path.join(dirpath,fn); t=tags(p)
+            rel=os.path.relpath(p,root); parts=rel.split(os.sep)
+            fi=folder_info(parts[-2]) if len(parts)>=2 else {'artist':'','year':0,'album':''}
+            album=t.get('album') or fi['album'] or 'Без альбома'
+            year=t.get('year') or fi['year'] or 0
+            base=re.sub(r'[\\/](cd|disc|диск)\s*\d+$','',dirpath,flags=re.I)
+            key=(base,album.lower(),year)
+            b=buckets.setdefault(key,{'album':album,'year':year,'fi':fi,'dir':dirpath,'entries':[]})
+            b['entries'].append((p,t))
+    albums=[]
+    for b in buckets.values():
+        counts={}; aa=''
+        for p,t in b['entries']:
+            if t.get('albumartist') and not aa: aa=t['albumartist']
+            a=t.get('artist') or ''
+            if a: counts[a]=counts.get(a,0)+1
+        if not aa:
+            best=''; bn=-1
+            for a,n in counts.items():
+                if n>bn or (n==bn and len(a)<len(best)): best=a; bn=n
+            aa=best
+            if '&' in aa:
+                sh=[a for a in counts if len(a)<len(aa) and aa.startswith(a)]
+                if sh: aa=sh[0]
+            aa=aa or b['fi']['artist'] or 'Неизвестный артист'
+        pic=find_pic(b['dir'])
+        cover=pic if pic else (b['entries'][0][0] if b['entries'] else None)
+        tracks=[]
+        for p,t in sorted(b['entries'],key=lambda e:e[1].get('no',0)):
+            tracks.append({'title':t.get('title') or re.sub(r'^\d+[\s._-]+','',os.path.splitext(os.path.basename(p))[0]),
+                'no':t.get('no',0),'dur':t.get('dur',0),'fmt':ext(p),'path':p,
+                'genre':t.get('genre',''),'year':b['year']})
+        albums.append({'artist':aa,'title':b['album'],'year':b['year'],
+            'genre':b['entries'][0][1].get('genre','') if b['entries'] else '',
+            'cover':cover,'tracks':tracks})
+    return {'albums':albums}
+
+def scan_movies(root):
+    out=[]
+    for dirpath,dirs,files in os.walk(root):
+        dirs[:]=[d for d in dirs if not d.startswith('.')]
+        for fn in files:
+            if ext(fn) not in VIDEO: continue
+            p=os.path.join(dirpath,fn); base=os.path.splitext(fn)[0]
+            sub=None
+            for s in files:
+                if ext(s) in ('srt','vtt') and os.path.splitext(s)[0].startswith(base[:12]):
+                    sub=os.path.join(dirpath,s); break
+            out.append({'title':re.sub(r'[._]',' ',base),'path':p,'poster':find_pic(dirpath),
+                'sub':sub,'playable':ext(fn) in ('mp4','webm','m4v')})
+    return {'movies':out}
+
+def scan_photos(root):
+    al={}
+    for dirpath,dirs,files in os.walk(root):
+        dirs[:]=[d for d in dirs if not d.startswith('.')]
+        for fn in files:
+            if ext(fn) not in IMG: continue
+            p=os.path.join(dirpath,fn)
+            name=os.path.basename(dirpath) if os.path.normcase(dirpath)!=os.path.normcase(root) else os.path.basename(root)
+            al.setdefault(name,[]).append({'name':fn,'path':p})
+    return {'photoAlbums':[{'name':k,'photos':v} for k,v in al.items()]}
+
+def scan_games(root):
+    out=[]
+    for entry in os.scandir(root):
+        if not entry.is_dir(): continue
+        best=None; bs=-1
+        for f in os.scandir(entry.path):
+            if f.is_file() and ext(f.name)=='exe':
+                sc=f.stat().st_size+(1e12 if entry.name.lower()[:5] in f.name.lower() else 0)
+                if sc>bs: bs=sc; best=f
+        if best:
+            out.append({'title':entry.name,'exe':best.path,'cover':find_pic(entry.path)})
+    return {'games':out}
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map={**http.server.SimpleHTTPRequestHandler.extensions_map,
+        '.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
+        '.flac':'audio/flac','.mp3':'audio/mpeg','.mp4':'video/mp4','.webm':'video/webm'}
+    def log_message(self,*a): pass
+    def _json(self,obj,code=200):
+        b=json.dumps(obj,ensure_ascii=False).encode('utf-8')
+        self.send_response(code); self.send_header('Content-Type','application/json; charset=utf-8')
+        self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        u=urlparse(self.path)
+        if u.path=='/api/roots':
+            ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
+            roots=load_roots()
+            if body.get('remove'):
+                roots=[r for r in roots if norm(r['path'])!=norm(body['remove'])]
+            else:
+                p=body.get('path','').strip()
+                if p and os.path.isdir(p) and not any(norm(r['path'])==norm(p) for r in roots):
+                    roots.append({'path':p,'kind':body.get('kind','music')})
+            save_roots(roots); return self._json(roots)
+        self._json({'error':'bad'},400)
+    def do_GET(self):
+        u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path=='/api/roots': return self._json(load_roots())
+        if u.path=='/api/scan':
+            p=unquote(q.get('path',[''])[0]); kind=q.get('kind',['music'])[0]
+            if not allowed(p): return self._json({'error':'not allowed'},403)
+            if kind=='music': return self._json(scan_music(p))
+            if kind=='movies': return self._json(scan_movies(p))
+            if kind=='photos': return self._json(scan_photos(p))
+            if kind=='games': return self._json(scan_games(p))
+            return self._json({'error':'kind'},400)
+        if u.path=='/api/cover':
+            p=unquote(q.get('path',[''])[0])
+            if not allowed(p): return self.send_error(403)
+            if ext(p) in IMG:
+                mime=mimetypes.guess_type(p)[0] or 'image/jpeg'
+                data=open(p,'rb').read()
+            else:
+                mime,data=extract_cover(p)
+                if not data: return self.send_error(404)
+            self.send_response(200); self.send_header('Content-Type',mime)
+            self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','max-age=86400')
+            self.end_headers(); self.wfile.write(data); return
+        if u.path=='/api/file':
+            p=unquote(q.get('path',[''])[0])
+            if not allowed(p) or not os.path.isfile(p): return self.send_error(404)
+            size=os.path.getsize(p); mime=mimetypes.guess_type(p)[0] or 'application/octet-stream'
+            if ext(p)=='flac': mime='audio/flac'
+            rng=self.headers.get('Range')
+            start,end=0,size-1
+            if rng:
+                m=re.match(r'bytes=(\d*)-(\d*)',rng)
+                if m:
+                    if m.group(1): start=int(m.group(1))
+                    if m.group(2): end=int(m.group(2))
+                self.send_response(206); self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+            else:
+                self.send_response(200)
+            self.send_header('Content-Type',mime); self.send_header('Accept-Ranges','bytes')
+            self.send_header('Content-Length',str(end-start+1)); self.end_headers()
+            with open(p,'rb') as f:
+                f.seek(start); left=end-start+1
+                while left>0:
+                    chunk=f.read(min(65536,left)); 
+                    if not chunk: break
+                    self.wfile.write(chunk); left-=len(chunk)
+            return
+        return super().do_GET()
+    def end_headers(self):
+        self.send_header('Cache-Control','no-store'); super().end_headers()
+
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address=True; daemon_threads=True
+
+port=8765
+for p in range(8765,8785):
+    try: httpd=Server(('127.0.0.1',p),Handler); port=p; break
+    except OSError: continue
+else:
+    print('No free port'); sys.exit(1)
+url=f'http://localhost:{port}'
+print('==============================\n  MeLab is running\n  '+url+'\n  Ctrl+C to stop\n==============================')
+threading.Timer(0.8,lambda:webbrowser.open(url)).start()
+try: httpd.serve_forever()
+except KeyboardInterrupt: print('\nMeLab stopped.')

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MeLab — медиатека</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2307060e'/%3E%3Cpath d='M9 23V9l7 8 7-8v14' stroke='%23a855f7' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="aurora"><i class="a1"></i><i class="a2"></i><i class="a3"></i></div>
+<div class="grain"></div>
+<div class="vignette"></div>
+
+<div id="app">
+  <aside id="sidebar">
+    <div class="logo" data-act="nav" data-h="#/"><span class="logo-mark">M</span><span class="logo-word">MeLab</span></div>
+    <nav id="nav">
+      <a href="#/" data-nav="/"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg><span>Обзор</span></a>
+      <a href="#/music" data-nav="/music"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Музыка</span></a>
+      <a href="#/movies" data-nav="/movies"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5"/></svg><span>Фильмы</span></a>
+      <a href="#/photos" data-nav="/photos"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>Фото</span></a>
+      <a href="#/games" data-nav="/games"><svg viewBox="0 0 24 24"><path d="M6 9h4M8 7v4M15 8h.01M18 10h.01M17 5H7a5 5 0 0 0-5 5v4a3 3 0 0 0 5.2 2l1.8-2h6l1.8 2a3 3 0 0 0 5.2-2v-4a5 5 0 0 0-5-5z"/></svg><span>Игры</span></a>
+      <a href="#/playlists" data-nav="/playlists"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h8M4 18h8"/><path d="M16 14l5 3-5 3z"/></svg><span>Плейлисты</span></a>
+      <a href="#/tags" data-nav="/tags"><svg viewBox="0 0 24 24"><path d="M20.6 13.4L11 3H4v7l9.6 10.4a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8z"/><circle cx="7.5" cy="7.5" r="1"/></svg><span>Теги</span></a>
+      <a href="#/settings" data-nav="/settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5h.1a1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg><span>Настройки</span></a>
+    </nav>
+    <div class="side-foot">
+      <div class="side-stat" id="side-stat"></div>
+      <div class="side-ver">MeLab v1.0 · portable · local</div>
+    </div>
+  </aside>
+
+  <div id="main-wrap">
+    <header id="topbar">
+      <div class="omni">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input id="omni" type="text" placeholder="Поиск: артисты, альбомы, треки, фильмы, игры…  ( / )" autocomplete="off">
+        <div id="omni-results"></div>
+      </div>
+      <div id="top-actions"></div>
+    </header>
+    <main id="view"></main>
+  </div>
+</div>
+
+<div id="session-banner" class="hidden"></div>
+
+<footer id="playerbar" class="idle">
+  <div class="pb-track" data-act="np-open">
+    <img id="pb-cover" alt="">
+    <div class="pb-meta"><div id="pb-title">Ничего не играет</div><div id="pb-artist">Выбери трек в библиотеке</div></div>
+  </div>
+  <div class="pb-center">
+    <div class="pb-buttons">
+      <button class="pbtn" data-act="shuffle" id="btn-shuffle" title="Перемешать"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+      <button class="pbtn" data-act="prev" title="Назад"><svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8zM5 19V5"/></svg></button>
+      <button class="pbtn play" data-act="toggle" id="btn-play" title="Играть / пауза (Пробел)"><svg viewBox="0 0 24 24" id="ico-play"><path d="M7 4l13 8-13 8z"/></svg><svg viewBox="0 0 24 24" id="ico-pause" class="hidden"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg></button>
+      <button class="pbtn" data-act="next" title="Вперёд"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8zM19 5v14"/></svg></button>
+      <button class="pbtn" data-act="repeat" id="btn-repeat" title="Повтор"><svg viewBox="0 0 24 24"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg><b id="repeat-one" class="hidden">1</b></button>
+    </div>
+    <div class="pb-progress">
+      <span id="pb-cur" class="mono">0:00</span>
+      <input type="range" id="pb-seek" data-seek min="0" max="1000" value="0">
+      <span id="pb-dur" class="mono">0:00</span>
+    </div>
+  </div>
+  <div class="pb-right">
+    <canvas id="pb-viz" width="72" height="34"></canvas>
+    <button class="pbtn" data-act="fav" id="btn-fav" title="Избранное"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"/></svg></button>
+    <button class="pbtn" data-act="mute" id="btn-mute" title="Звук"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></svg></button>
+    <input type="range" id="pb-vol" data-vol min="0" max="100" value="80">
+    <button class="pbtn" data-act="np-open" title="Развернуть (N)"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+  </div>
+</footer>
+
+<div id="nowplaying" class="overlay hidden">
+  <div class="np-bg" id="np-bg"></div>
+  <div class="np-inner">
+    <div class="np-left">
+      <div class="np-cover-wrap"><img id="np-cover" alt=""><div class="np-glow"></div></div>
+      <div class="np-info">
+        <div id="np-title" class="np-title">—</div>
+        <div id="np-artist" class="np-artist">—</div>
+        <div id="np-album" class="np-album" data-act="np-goto-album">—</div>
+      </div>
+      <canvas id="np-viz" width="640" height="120"></canvas>
+      <div class="np-progress">
+        <span id="np-cur" class="mono">0:00</span>
+        <input type="range" id="np-seek" data-seek min="0" max="1000" value="0">
+        <span id="np-dur" class="mono">0:00</span>
+      </div>
+      <div class="np-controls">
+        <button class="pbtn" data-act="shuffle" id="np-shuffle"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+        <button class="pbtn big" data-act="prev"><svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8zM5 19V5"/></svg></button>
+        <button class="pbtn big play" data-act="toggle" id="np-play"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button>
+        <button class="pbtn big" data-act="next"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8zM19 5v14"/></svg></button>
+        <button class="pbtn" data-act="repeat" id="np-repeat"><svg viewBox="0 0 24 24"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+      </div>
+    </div>
+    <div class="np-right">
+      <div class="np-q-head">Очередь <span id="np-q-count" class="mono"></span></div>
+      <div id="np-queue"></div>
+    </div>
+    <button class="overlay-close" data-act="np-close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+</div>
+
+<div id="cinema" class="overlay hidden">
+  <canvas id="cine-canvas"></canvas>
+  <video id="cine-video" class="hidden" playsinline></video>
+  <div class="cine-scrim"></div>
+  <div id="cine-sub" class="cine-sub"></div>
+  <div class="cine-top">
+    <div id="cine-title"></div>
+    <div class="cine-selects">
+      <label>Аудио<select id="cine-audio"></select></label>
+      <label>Субтитры<select id="cine-subs"></select></label>
+    </div>
+    <button class="overlay-close" data-act="cine-close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="cine-bottom">
+    <button class="pbtn big play" data-act="cine-toggle" id="cine-play"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button>
+    <span id="cine-cur" class="mono">0:00</span>
+    <input type="range" id="cine-seek" min="0" max="1000" value="0">
+    <span id="cine-dur" class="mono">0:00</span>
+  </div>
+</div>
+
+<div id="lightbox" class="overlay hidden">
+  <div class="lb-stage" id="lb-stage"><img id="lb-img" alt=""></div>
+  <div class="lb-top"><span id="lb-count" class="mono"></span><button class="overlay-close" data-act="lb-close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <button class="lb-nav prev" data-act="lb-prev"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+  <button class="lb-nav next" data-act="lb-next"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+  <div class="lb-hint">Колесо — зум · перетаскивание —.panорама · ← → — листать · Esc — закрыть</div>
+</div>
+
+<div id="slideshow" class="overlay hidden">
+  <img id="ss-img" alt="">
+  <div class="ss-progress"><i id="ss-bar"></i></div>
+  <div class="ss-controls">
+    <button class="pbtn" data-act="ss-prev"><svg viewBox="0 0 24 24"><path d="M19 20L9 12l10-8zM5 19V5"/></svg></button>
+    <button class="pbtn big play" data-act="ss-toggle" id="ss-play"><svg viewBox="0 0 24 24"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg></button>
+    <button class="pbtn" data-act="ss-next"><svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8zM19 5v14"/></svg></button>
+    <button class="pbtn" data-act="ss-close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+</div>
+
+<div id="drawer-root"></div>
+<div id="modal-root"></div>
+<div id="toasts"></div>
+<input type="file" id="coverfile" accept="image/*" class="hidden">
+<input type="file" id="importfile" accept="application/json" class="hidden">
+
+<script>
+window.__melabFatal = function (msg) {
+  var d = document.getElementById('fatal') || document.createElement('div');
+  d.id = 'fatal';
+  d.style.cssText = 'position:fixed;left:50%;top:40px;transform:translateX(-50%);z-index:9999;max-width:760px;background:#1e1a3a;border:1px solid #ff4d6d;color:#ece9ff;padding:18px 22px;border-radius:14px;font:14px/1.6 Manrope,system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.6)';
+  d.innerHTML = '<b style="color:#ff4d6d">MeLab: ошибка запуска</b><br>' + String(msg).replace(/&/g,'&amp;').replace(/</g,'&lt;') + '<br><small style="color:#8f8ab8">Пришли этот текст — дам точную правку. Сначала попробуй закрыть ВСЕ вкладки MeLab и открыть одну заново.</small>';
+  document.body.appendChild(d);
+};
+window.addEventListener('error', function (e) { window.__melabFatal(e.message + (e.filename ? ' · ' + e.filename.split('/').pop() + ':' + e.lineno : '')) });
+window.addEventListener('unhandledrejection', function (e) { window.__melabFatal(e.reason && e.reason.message ? e.reason.message : String(e.reason)) });
+</script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

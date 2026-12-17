@@ -1,0 +1,1115 @@
+// MeLab — интерфейс.
+import { DB, save, Bus, esc, fmt, hrs, uid, byId, artistOf, albumOf, rating, rate, tagsOf, hasTag, toggleTag, setTags,
+  addTag, renameTag, mergeTag, delTag, tagCount, createPl, delPl, addToPl, reorderPl, removeFromPl, plTracks,
+  toggleFav, addGame, updGame, delGame, addMovie, updMovie, delMovie, delAlbum, delPhoto, startSession, stopSession,
+  snap, restore } from './store.js';
+import { Covers } from './covers.js';
+import { Player } from './audio.js';
+import { Files } from './files.js';
+
+const $ = s => document.querySelector(s);
+const I = {
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  queue: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h10M4 18h7"/><path d="M17 14v6M14 17h6"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="M5 4l10 8-10 8zM19 5v14"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+  film: '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></svg>',
+  list: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>',
+  alert: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
+  image: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
+  gamepad: '<svg viewBox="0 0 24 24"><path d="M6 9h4M8 7v4M15 8h.01M18 10h.01M17 5H7a5 5 0 0 0-5 5v4a3 3 0 0 0 5.2 2l1.8-2h6l1.8 2a3 3 0 0 0 5.2-2v-4a5 5 0 0 0-5-5z"/></svg>',
+};
+const chip = (t, extra = '') => `<span class="chip" style="color:${t.color};border-color:${t.color}55;background:${t.color}14" data-act="tag-page" data-id="${t.id}" ${extra}>${esc(t.name)}</span>`;
+const rateBadge = id => { const r = rating(id); return r ? `<span class="rate-badge ${r >= 9 ? 'hi' : ''}">★ ${r}</span>` : '' };
+const coverDrop = id => `<div class="cover-drop-hint">Отпусти — обложка применится</div>`;
+const empty = (t, s) => `<div class="empty">${I.spark}<b>${t}</b>${s || ''}</div>`;
+
+export const UI = {
+  route: '/', f: {}, sel: new Set(), drag: null,
+  lb: null, ss: null, cine: null, coverPickId: null,
+  init(){
+    this.bindGlobal();
+    Bus.on('change', () => this.render());
+    Bus.on('track', () => this.updatePlayer());
+    Bus.on('queue', () => { this.renderQueue(); this.updatePlayer() });
+    Bus.on('vol', () => this.updateVol());
+    Bus.on('toast', d => this.toast(d.msg, d.type, d.action));
+    Bus.on('goto', h => { location.hash = h });
+    Bus.on('durations', () => { if (this.route.startsWith('/album') || this.route.startsWith('/playlist')) this.render() });
+    window.addEventListener('hashchange', () => this.go(location.hash || '#/'));
+    this.go(location.hash || '#/');
+    this.updatePlayer(); this.updateVol();
+  },
+  go(h){
+    this.route = h.replace(/^#/, '') || '/';
+    this.sel.clear();
+    document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on',
+      a.dataset.nav === this.route || (a.dataset.nav !== '/' && this.route.startsWith(a.dataset.nav))));
+    $('#omni-results').classList.remove('open');
+    this.render();
+    $('#view').scrollTop = 0;
+  },
+  // ---------- компоненты ----------
+  albumCard(a, i = 0){
+    const ar = artistOf(a);
+    return `<div class="card" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="goto" data-h="#/album/${a.id}" data-coverdrop="${a.id}">
+      <div class="card-cover"><img src="${Covers.src('album', a)}" alt="" loading="lazy">
+        ${rateBadge(a.id)}
+        <button class="play-fab" data-act="play-album" data-id="${a.id}" title="Слушать альбом">${I.play}</button>
+      </div>
+      <div class="card-body"><div class="card-title">${esc(a.title)}</div>
+        <div class="card-sub">${esc(ar?.name || '')} · ${a.year || '—'}</div>
+        <div class="card-tags">${tagsOf(a.id).slice(0, 3).map(t => chip(t)).join('')}</div>
+      </div>${coverDrop(a.id)}</div>`;
+  },
+  artistCard(a, i){
+    const n = DB.albums.filter(al => al.artist === a.id).length;
+    return `<div class="card artist" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="goto" data-h="#/artist/${a.id}">
+      <div class="card-cover"><img src="${Covers.src('artist', a)}" alt=""></div>
+      <div class="card-body"><div class="card-title">${esc(a.name)}</div>
+      <div class="card-sub">${esc(a.country || a.genre || '')} · ${n} альб.</div></div></div>`;
+  },
+  movieCard(m, i){
+    const pct = m.dur ? Math.min(100, (m.resume || 0) / m.dur * 100) : 0;
+    return `<div class="card poster" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="drawer" data-kind="movie" data-id="${m.id}" data-coverdrop="${m.id}">
+      <div class="card-cover"><img src="${Covers.src('poster', m)}" alt="" loading="lazy">
+        ${rateBadge(m.id)}
+        ${m.watched ? `<span class="watched-mark">${I.check}</span>` : ''}
+        <button class="play-fab" data-act="cine-open" data-id="${m.id}" title="Смотреть">${I.play}</button>
+      </div>
+      <div class="card-body"><div class="card-title">${esc(m.title)}</div>
+        <div class="card-sub">${m.year || '—'} · ${esc(m.genre || 'без жанра')}</div>
+        ${pct > 1 && !m.watched ? `<div class="card-progress"><i style="width:${pct}%"></i></div>` : ''}
+        <div class="card-tags">${tagsOf(m.id).slice(0, 2).map(t => chip(t)).join('')}</div>
+      </div>${coverDrop(m.id)}</div>`;
+  },
+  gameCard(g, i){
+    return `<div class="card game" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="drawer" data-kind="game" data-id="${g.id}" data-coverdrop="${g.id}">
+      <div class="card-cover"><img src="${Covers.src('game', g)}" alt="" loading="lazy">
+        ${rateBadge(g.id)}
+        <button class="play-fab" data-act="game-play" data-id="${g.id}" title="Играть">${I.play}</button>
+      </div>
+      <div class="card-body"><div class="card-title">${esc(g.title)}</div>
+        <div class="card-sub">${g.year || '—'} · ${esc(g.genre || 'без жанра')}</div>
+        <div class="card-meta-row">${I.clock}<span>${hrs(g.hours)}</span>${g.last ? `<span style="margin-left:auto">запуск ${new Date(g.last).toLocaleDateString('ru-RU')}</span>` : ''}</div>
+        <div class="card-tags">${tagsOf(g.id).slice(0, 2).map(t => chip(t)).join('')}</div>
+      </div>${coverDrop(g.id)}</div>`;
+  },
+  plCard(p, i){
+    const n = plTracks(p).length;
+    return `<div class="card pl-card" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="goto" data-h="#/playlist/${p.id}">
+      <div class="pl-ico">${p.type === 'smart' ? I.spark : I.list}</div>
+      <div class="card-title">${esc(p.name)}</div>
+      <div class="card-sub">${n} треков</div>
+      <div style="margin-top:10px"><span class="pl-type ${p.type}">${p.type === 'smart' ? 'умный' : 'ручной'}</span></div>
+    </div>`;
+  },
+  trackRow(t, i, opts = {}){
+    const cur = Player.current?.id === t.id;
+    const al = albumOf(t), ar = al && artistOf(al);
+    return `<div class="trow ${cur ? 'playing' : ''}" data-act="play-track" data-id="${t.id}" data-album="${t.album}"
+        ${opts.drag ? `draggable="true" data-drag="${opts.drag}" data-idx="${i}"` : ''}>
+      <span class="t-no">${cur && Player.playing ? '<span class="eq"><i></i><i></i><i></i></span>' : (t.no || i + 1)}</span>
+      <input type="checkbox" class="t-check" data-sel="${t.id}" ${this.sel.has(t.id) ? 'checked' : ''}>
+      <div class="t-title">${esc(t.title)}<small>${esc(ar?.name || '')}${opts.showAlbum ? ' · ' + esc(al?.title || '') : ''}</small></div>
+      <span class="t-fmt">${esc((t.fmt || '').toUpperCase())}</span>
+      <span class="t-dur">${t.dur ? fmt(t.dur) : '—:—'}</span>
+      <span class="t-acts">
+        <button data-act="play-next" data-id="${t.id}" title="Играть следующим">${I.next}</button>
+        <button data-act="queue-add" data-id="${t.id}" title="В очередь">${I.queue}</button>
+        <button data-act="track-pl" data-id="${t.id}" title="В плейлист">${I.plus}</button>
+        ${opts.pl ? `<button data-act="pl-remove" data-pl="${opts.pl}" data-idx="${i}" title="Убрать">${I.x}</button>` : ''}
+      </span></div>`;
+  },
+  bulkBar(){
+    if (!this.sel.size) return '';
+    return `<div class="bulkbar"><b>${this.sel.size}</b><span>выбрано</span>
+      <button class="btn sm" data-act="bulk-pl">${I.plus} В плейлист</button>
+      <button class="btn sm" data-act="bulk-tag">${I.plus} Тег</button>
+      <button class="btn sm" data-act="bulk-queue">${I.queue} В очередь</button>
+      <button class="btn sm ghost" data-act="bulk-clear">Снять</button></div>`;
+  },
+  rateSeg(id){
+    const r = rating(id);
+    return `<div class="rating-row"><span class="lbl">МОЯ ОЦЕНКА</span><span class="rate-seg">
+      ${Array.from({ length: 10 }, (_, i) => `<button class="${i < r ? 'lit' : ''}" data-act="rate" data-id="${id}" data-n="${i + 1}" title="${i + 1}"></button>`).join('')}
+    </span><span class="rate-num">${r || '—'}/10</span></div>`;
+  },
+  tagEditor(id){
+    return `<div class="tagline">${tagsOf(id).map(t => chip(t, `data-act2="untag" data-tid="${t.id}" data-item="${id}"`)).join('')}
+      <span class="tag-edit" data-act="tag-edit" data-id="${id}">+ тег</span></div>`;
+  },
+  // ---------- страницы ----------
+  render(){
+    const v = $('#view'); const r = this.route;
+    const [_, page, id] = r.split('/');
+    let html = '', actions = '';
+    if (r === '/' || !page) { html = this.pOverview(); }
+    else if (page === 'music') html = this.pMusic();
+    else if (page === 'artist') html = this.pArtist(id);
+    else if (page === 'album') html = this.pAlbum(id);
+    else if (page === 'movies') { html = this.pMovies(); actions = `<button class="btn" data-act="movie-add">${I.plus} Фильм</button><button class="btn primary" data-act="folder-connect" data-kind="movies">${I.folder} Подключить папку</button>`; }
+    else if (page === 'photos') { html = this.pPhotos(); actions = `<button class="btn primary" data-act="folder-connect" data-kind="photos">${I.folder} Подключить папку</button>`; }
+    else if (page === 'photoalb') html = this.pPhotoAlb(id);
+    else if (page === 'games') { html = this.pGames(); actions = `<button class="btn" data-act="game-add">${I.plus} Игра</button><button class="btn primary" data-act="folder-connect" data-kind="games">${I.folder} Подключить папку</button>`; }
+    else if (page === 'playlists') { html = this.pPlaylists(); actions = `<button class="btn primary" data-act="pl-create">${I.plus} Плейлист</button>`; }
+    else if (page === 'playlist') html = this.pPlaylist(id);
+    else if (page === 'tags') { html = this.pTags(); actions = `<button class="btn primary" data-act="tag-create">${I.plus} Тег</button>`; }
+    else if (page === 'tag') html = this.pTag(id);
+    else if (page === 'settings') html = this.pSettings();
+    else html = this.pOverview();
+    v.innerHTML = html;
+    $('#top-actions').innerHTML = actions;
+    this.sideStat();
+    this.sessionBanner();
+    if (page === 'photoalb') this.loadPhotoAlb(id);
+    if (!$('#nowplaying').classList.contains('hidden')) this.renderQueue();
+  },
+  sideStat(){
+    const h = DB.tracks.reduce((s, t) => s + (t.dur || 0), 0) / 3600;
+    $('#side-stat').innerHTML = `<b>${DB.tracks.length}</b> треков · <b>${DB.albums.length}</b> альбомов<br><b>${DB.movies.length}</b> фильмов · <b>${DB.games.length}</b> игр<br><b>${Math.round(h)}</b> ч музыки`;
+  },
+  fval(key, def){ return this.f[key] ?? def },
+  pOverview(){
+    const hour = new Date().getHours();
+    const greet = hour < 6 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
+    const cont = DB.movies.filter(m => m.resume > 60 && !m.watched).sort((a, b) => (DB.added[b.id] || 0) - (DB.added[a.id] || 0))[0];
+    const lastAl = [...DB.albums].sort((a, b) => (DB.added[b.id] || 0) - (DB.added[a.id] || 0))[0];
+    const recent = [...DB.albums].sort((a, b) => (DB.added[b.id] || 0) - (DB.added[a.id] || 0)).slice(0, 8);
+    const top = [...DB.albums, ...DB.movies, ...DB.games].filter(x => rating(x.id) >= 8).sort((a, b) => rating(b.id) - rating(a.id)).slice(0, 10);
+    const most = [...DB.games].sort((a, b) => (b.hours || 0) - (a.hours || 0)).slice(0, 6);
+    const h = DB.tracks.reduce((s, t) => s + (t.dur || 0), 0) / 3600;
+    const gh = DB.games.reduce((s, g) => s + (g.hours || 0), 0);
+    return `<div class="page-head"><div><div class="page-title">${greet}, это MeLab</div>
+      <div class="page-sub">Вся твоя медиатека — в одной вкладке. Локально, офлайн, portable.</div></div></div>
+    <div class="stats-strip">
+      <div class="stat"><b>${DB.tracks.length}</b><span>треков</span></div>
+      <div class="stat"><b>${DB.albums.length}</b><span>альбомов</span></div>
+      <div class="stat"><b>${DB.movies.length}</b><span>фильмов</span></div>
+      <div class="stat"><b>${DB.games.length}</b><span>игр</span></div>
+      <div class="stat"><b>${Math.round(h)}</b><span>часов музыки</span></div>
+      <div class="stat"><b>${Math.round(gh)}</b><span>часов в играх</span></div>
+    </div>
+    <div class="hero">
+      ${cont ? `<div class="hero-card" data-act="cine-open" data-id="${cont.id}"><img src="${Covers.src('poster', cont)}" alt="">
+        <div class="hero-in"><div class="hero-kicker">Продолжить просмотр</div><div class="hero-title">${esc(cont.title)}</div>
+        <div class="hero-sub">остановился на ${fmt(cont.resume)} из ${fmt(cont.dur)}</div>
+        <button class="btn primary" data-act="cine-open" data-id="${cont.id}">${I.play} Продолжить</button></div></div>` :
+      `<div class="hero-card" data-act="goto" data-h="#/movies"><img src="${DB.movies[0] ? Covers.src('poster', DB.movies[0]) : Covers.album(7, 'MeLab')}" alt="">
+        <div class="hero-in"><div class="hero-kicker">Кинотека</div><div class="hero-title">${DB.movies.length} фильмов на полке</div>
+        <div class="hero-sub">Постеры, дорожки, субтитры, прогресс просмотра</div>
+        <button class="btn primary" data-act="goto" data-h="#/movies">${I.film} Открыть фильмы</button></div></div>`}
+      ${lastAl ? `<div class="hero-card" data-act="goto" data-h="#/album/${lastAl.id}"><img src="${Covers.src('album', lastAl)}" alt="">
+        <div class="hero-in"><div class="hero-kicker">Свежее в музыке</div><div class="hero-title">${esc(lastAl.title)}</div>
+        <div class="hero-sub">${esc(artistOf(lastAl)?.name || '')} · ${lastAl.year || ''}</div>
+        <button class="btn primary" data-act="play-album" data-id="${lastAl.id}">${I.play} Слушать</button></div></div>` : ''}
+    </div>
+    <div class="section-row"><div class="row-head"><div class="row-title">Недавно <em>добавленное</em></div><span class="row-link" data-act="goto" data-h="#/music">Вся музыка →</span></div>
+      <div class="hscroll">${recent.map((a, i) => this.albumCard(a, i)).join('')}</div></div>
+    <div class="section-row"><div class="row-head"><div class="row-title">Топ по <em>моему рейтингу</em></div></div>
+      <div class="hscroll">${top.map((x, i) => x.artist !== undefined && x.title && DB.tracks.some(t => t.album === x.id) ? this.albumCard(x, i) : (x.exe !== undefined ? this.gameCard(x, i) : this.movieCard(x, i))).join('')}</div></div>
+    <div class="section-row"><div class="row-head"><div class="row-title">Чаще всего <em>играю</em></div><span class="row-link" data-act="goto" data-h="#/games">Все игры →</span></div>
+      <div class="hscroll">${most.map((g, i) => this.gameCard(g, i)).join('')}</div></div>
+    <div class="section-row"><div class="row-head"><div class="row-title">Быстрые <em>плейлисты</em></div><span class="row-link" data-act="goto" data-h="#/playlists">Все →</span></div>
+      <div class="hscroll">${DB.playlists.slice(0, 4).map((p, i) => this.plCard(p, i)).join('')}</div></div>`;
+  },
+  pMusic(){
+    const q = this.fval('mq', '').toLowerCase(), genre = this.fval('mgenre', ''), tag = this.fval('mtag', ''), sort = this.fval('msort', 'name');
+    const genres = [...new Set(DB.artists.map(a => a.genre).filter(Boolean))];
+    let list = DB.artists.filter(a => (!q || a.name.toLowerCase().includes(q)) && (!genre || a.genre === genre) &&
+      (!tag || DB.albums.some(al => al.artist === a.id && hasTag(al.id, tag))));
+    list.sort((a, b) => sort === 'albums' ? DB.albums.filter(x => x.artist === b.id).length - DB.albums.filter(x => x.artist === a.id).length : a.name.localeCompare(b.name, 'ru'));
+    const allAlbums = DB.albums.filter(a => (!q || a.title.toLowerCase().includes(q) || artistOf(a)?.name.toLowerCase().includes(q)) && (!genre || a.genre === genre) && (!tag || hasTag(a.id, tag)));
+    return `<div class="page-head"><div><div class="page-title">Музыка</div>
+      <div class="page-sub">${DB.artists.length} исполнителей · ${DB.albums.length} альбомов · ${DB.tracks.length} треков · mp3 / flac</div></div>
+      <div class="h-actions"></div></div>
+    <div class="filters">
+      <input type="text" placeholder="Фильтр по имени…" data-filter="mq" value="${esc(this.fval('mq', ''))}">
+      <select data-filter="mgenre"><option value="">Все жанры</option>${genres.map(g => `<option ${g === genre ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+      <select data-filter="msort"><option value="name" ${sort === 'name' ? 'selected' : ''}>По имени</option><option value="albums" ${sort === 'albums' ? 'selected' : ''}>По числу альбомов</option></select>
+      ${DB.tags.map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="mtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
+    </div>
+    ${list.length ? `<div class="grid artists">${list.map((a, i) => this.artistCard(a, i)).join('')}</div>` : empty('Никого не нашлось', 'Измени фильтр или подключи папку с музыкой')}
+    ${allAlbums.length && (q || tag || genre) ? `<div class="section-row" style="margin-top:30px"><div class="row-head"><div class="row-title">Альбомы <em>по фильтру</em></div></div>
+      <div class="grid albums">${allAlbums.map((a, i) => this.albumCard(a, i)).join('')}</div></div>` : ''}`;
+  },
+  pArtist(id){
+    const a = byId('artists', id); if (!a) return empty('Артист не найден');
+    const albums = DB.albums.filter(al => al.artist === id).sort((x, y) => (y.year || 0) - (x.year || 0));
+    const tracks = DB.tracks.filter(t => t.artist === id);
+    const hrsT = tracks.reduce((s, t) => s + (t.dur || 0), 0) / 3600;
+    return `<span class="back-link" data-act="goto" data-h="#/music">${I.back} Музыка</span>
+    <div class="artist-hero"><img src="${Covers.src('artist', a)}" alt="">
+      <div><h1>${esc(a.name)}</h1>
+      <div class="meta">${esc(a.country || '')} ${a.genre ? '· ' + esc(a.genre) : ''} · ${albums.length} альбомов · ${tracks.length} треков · ${hrsT.toFixed(1)} ч</div>
+      <div class="h-actions"><button class="btn primary" data-act="play-artist" data-id="${a.id}">${I.play} Слушать всё</button>
+      <button class="btn" data-act="queue-artist" data-id="${a.id}">${I.queue} В очередь</button></div></div></div>
+    <div class="grid albums">${albums.map((al, i) => this.albumCard(al, i)).join('')}</div>`;
+  },
+  pAlbum(id){
+    const a = byId('albums', id); if (!a) return empty('Альбом не найден');
+    const ar = artistOf(a);
+    const tracks = DB.tracks.filter(t => t.album === id).sort((x, y) => (x.no || 0) - (y.no || 0));
+    const total = tracks.reduce((s, t) => s + (t.dur || 0), 0);
+    return `<span class="back-link" data-act="goto" data-h="#/artist/${a.artist}">${I.back} ${esc(ar?.name || '')}</span>
+    <div class="album-head">
+      <div class="album-cover-big" data-coverdrop="${a.id}"><img src="${Covers.src('album', a)}" alt="">${coverDrop(a.id)}</div>
+      <div class="album-info">
+        <div class="page-sub" style="margin:0">АЛЬБОМ</div>
+        <h1>${esc(a.title)}</h1>
+        <span class="by" data-act="goto" data-h="#/artist/${a.artist}">${esc(ar?.name || '')}</span>
+        <div class="album-meta"><span>${a.year || '—'}</span><span>${esc(a.genre || '')}</span><span>${tracks.length} треков</span><span>${fmt(total)}</span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span></div>
+        ${this.rateSeg(a.id)}
+        ${this.tagEditor(a.id)}
+        <div class="album-actions">
+          <button class="btn primary" data-act="play-album" data-id="${a.id}">${I.play} Слушать альбом</button>
+          <button class="btn" data-act="queue-album" data-id="${a.id}">${I.queue} В очередь</button>
+          <button class="btn" data-act="album-pl" data-id="${a.id}">${I.plus} В плейлист</button>
+          ${a.src === 'file' ? `<button class="btn danger" data-act="album-del" data-id="${a.id}">${I.trash}</button>` : ''}
+        </div>
+      </div>
+    </div>
+    ${this.bulkBar()}
+    <div class="tracklist">${tracks.map((t, i) => this.trackRow(t, i)).join('')}</div>`;
+  },
+  pMovies(){
+    const q = this.fval('vq', '').toLowerCase(), genre = this.fval('vgenre', ''), tag = this.fval('vtag', ''), sort = this.fval('vsort', 'rating'), watched = this.fval('vwatched', '');
+    const genres = [...new Set(DB.movies.map(m => m.genre).filter(Boolean))];
+    let list = DB.movies.filter(m => (!q || m.title.toLowerCase().includes(q)) && (!genre || m.genre === genre) && (!tag || hasTag(m.id, tag)) &&
+      (watched === '' || (watched === 'yes' ? m.watched : !m.watched)));
+    list.sort((a, b) => sort === 'year' ? (b.year || 0) - (a.year || 0) : sort === 'title' ? a.title.localeCompare(b.title, 'ru') : sort === 'recent' ? (DB.added[b.id] || 0) - (DB.added[a.id] || 0) : rating(b.id) - rating(a.id));
+    return `<div class="page-head"><div><div class="page-title">Фильмы</div>
+      <div class="page-sub">${DB.movies.length} фильмов · дорожки и субтитры · прогресс просмотра · MPC-HC</div></div></div>
+    <div class="filters">
+      <input type="text" placeholder="Фильтр…" data-filter="vq" value="${esc(this.fval('vq', ''))}">
+      <select data-filter="vgenre"><option value="">Все жанры</option>${genres.map(g => `<option ${g === genre ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+      <select data-filter="vsort"><option value="rating" ${sort === 'rating' ? 'selected' : ''}>По рейтингу</option><option value="year" ${sort === 'year' ? 'selected' : ''}>По году</option><option value="title" ${sort === 'title' ? 'selected' : ''}>По названию</option><option value="recent" ${sort === 'recent' ? 'selected' : ''}>Недавние</option></select>
+      <button class="fchip ${watched === 'no' ? 'on' : ''}" data-act="fchip" data-key="vwatched" data-id="no">Непросмотренные</button>
+      <button class="fchip ${watched === 'yes' ? 'on' : ''}" data-act="fchip" data-key="vwatched" data-id="yes">Просмотренные</button>
+      ${DB.tags.map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="vtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
+    </div>
+    ${list.length ? `<div class="grid posters">${list.map((m, i) => this.movieCard(m, i)).join('')}</div>` : empty('Пусто на полке', 'Подключи папку с фильмами или добавь фильм вручную')}`;
+  },
+  pPhotos(){
+    return `<div class="page-head"><div><div class="page-title">Фото</div>
+      <div class="page-sub">${DB.photoAlbums.length} альбомов · ${DB.photos.length} снимков · просмотр и слайдшоу</div></div></div>
+    <div class="grid photos">${DB.photoAlbums.map((pa, i) => {
+      const n = DB.photos.filter(p => p.album === pa.id).length;
+      const cover = DB.photos.find(p => p.album === pa.id);
+      const src = cover ? (cover.src === 'file' ? (Files.urlSync(cover.fid) || '') : Covers.src('photo', cover)) : '';
+      return `<div class="card" style="animation-delay:${i * 50}ms" data-act="goto" data-h="#/photoalb/${pa.id}">
+        <div class="card-cover" style="aspect-ratio:8/5"><img src="${src}" alt="" loading="lazy" data-photocover="${cover?.fid || ''}"></div>
+        <div class="card-body"><div class="card-title">${esc(pa.name)}</div><div class="card-sub">${n} снимков</div></div></div>`;
+    }).join('')}</div>
+    ${!DB.photoAlbums.length ? empty('Фотоальбомов пока нет', 'Подключи папку с фото') : ''}`;
+  },
+  async loadPhotoAlb(id){
+    const photos = DB.photos.filter(p => p.album === id && p.src === 'file');
+    for (const p of photos) { try { await Files.url(p.fid) } catch {} }
+    if (this.route === '/photoalb/' + id) this.render();
+  },
+  pPhotoAlb(id){
+    const pa = byId('photoAlbums', id); if (!pa) return empty('Альбом не найден');
+    const photos = DB.photos.filter(p => p.album === id);
+    return `<span class="back-link" data-act="goto" data-h="#/photos">${I.back} Фото</span>
+    <div class="page-head"><div><div class="page-title">${esc(pa.name)}</div><div class="page-sub">${photos.length} снимков</div></div>
+      <div class="h-actions"><button class="btn primary" data-act="ss-start" data-id="${id}">${I.play} Слайдшоу</button></div></div>
+    <div class="photo-grid">${photos.map((p, i) => {
+      const src = p.src === 'file' ? (Files.urlSync(p.fid) || '') : Covers.src('photo', p);
+      return `<div class="ph" style="animation-delay:${Math.min(i * 30, 500)}ms" data-act="lb-open" data-alb="${id}" data-idx="${i}">
+        <img src="${src}" alt="" loading="lazy"><span class="ph-name">${esc(p.name)}</span></div>`;
+    }).join('')}</div>`;
+  },
+  pGames(){
+    const q = this.fval('gq', '').toLowerCase(), genre = this.fval('ggenre', ''), tag = this.fval('gtag', ''), sort = this.fval('gsort', 'hours');
+    const genres = [...new Set(DB.games.map(g => g.genre).filter(Boolean))];
+    let list = DB.games.filter(g => (!q || g.title.toLowerCase().includes(q)) && (!genre || g.genre === genre) && (!tag || hasTag(g.id, tag)));
+    list.sort((a, b) => sort === 'rating' ? rating(b.id) - rating(a.id) : sort === 'title' ? a.title.localeCompare(b.title, 'ru') : sort === 'last' ? (b.last || 0) - (a.last || 0) : (b.hours || 0) - (a.hours || 0));
+    return `<div class="page-head"><div><div class="page-title">Игры</div>
+      <div class="page-sub">${DB.games.length} игр · суммарное время · мой рейтинг 1–10 · portable-папки</div></div></div>
+    <div class="filters">
+      <input type="text" placeholder="Фильтр…" data-filter="gq" value="${esc(this.fval('gq', ''))}">
+      <select data-filter="ggenre"><option value="">Все жанры</option>${genres.map(g => `<option ${g === genre ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+      <select data-filter="gsort"><option value="hours" ${sort === 'hours' ? 'selected' : ''}>По времени</option><option value="rating" ${sort === 'rating' ? 'selected' : ''}>По рейтингу</option><option value="last" ${sort === 'last' ? 'selected' : ''}>По запуску</option><option value="title" ${sort === 'title' ? 'selected' : ''}>По названию</option></select>
+      ${DB.tags.map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="gtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
+    </div>
+    ${list.length ? `<div class="grid games">${list.map((g, i) => this.gameCard(g, i)).join('')}</div>` : empty('Игр пока нет', 'Подключи папку с играми — каждая подпапка станет карточкой')}`;
+  },
+  pPlaylists(){
+    return `<div class="page-head"><div><div class="page-title">Плейлисты</div>
+      <div class="page-sub">Ручные — свой порядок. Умные — живут по правилам и обновляются сами.</div></div></div>
+    <div class="grid pls">${DB.playlists.map((p, i) => this.plCard(p, i)).join('')}</div>
+    ${!DB.playlists.length ? empty('Плейлистов нет', 'Создай первый — ручной или умный') : ''}`;
+  },
+  pPlaylist(id){
+    const p = byId('playlists', id); if (!p) return empty('Плейлист не найден');
+    const tracks = plTracks(p);
+    const total = tracks.reduce((s, t) => s + (t.dur || 0), 0);
+    const r = p.rules;
+    const ruleText = p.type === 'smart' ? `<div class="rules-box"><b>Правила:</b>
+      ${r.all?.length ? 'все теги: ' + r.all.map(x => esc(byId('tags', x)?.name || '?')).join(' + ') + '; ' : ''}
+      ${r.any?.length ? 'любой из: ' + r.any.map(x => esc(byId('tags', x)?.name || '?')).join(', ') + '; ' : ''}
+      ${r.genre ? 'жанр: ' + esc(r.genre) + '; ' : ''}${r.y0 ? 'с ' + r.y0 + ' г.; ' : ''}${r.y1 ? 'по ' + r.y1 + ' г.; ' : ''}
+      ${r.minRating ? 'рейтинг альбома ≥ ' + r.minRating + '; ' : ''}${r.fmt ? 'формат: ' + r.fmt + '; ' : ''}
+      сортировка: ${{ title: 'по названию', year: 'по году', rating: 'по рейтингу', random: 'микс' }[r.sort] || r.sort}; лимит: ${r.limit || '∞'}
+      <br><b>${tracks.length}</b> треков подходит сейчас — список живой.</div>` : '';
+    return `<span class="back-link" data-act="goto" data-h="#/playlists">${I.back} Плейлисты</span>
+    <div class="page-head"><div><div class="page-title">${esc(p.name)}</div>
+      <div class="page-sub">${tracks.length} треков · ${fmt(total)} · <span class="pl-type ${p.type}">${p.type === 'smart' ? 'умный' : 'ручной'}</span></div></div>
+      <div class="h-actions">
+        <button class="btn primary" data-act="pl-play" data-id="${p.id}">${I.play} Слушать</button>
+        <button class="btn" data-act="pl-queue" data-id="${p.id}">${I.queue} В очередь</button>
+        ${p.type === 'smart' ? `<button class="btn" data-act="pl-edit-rules" data-id="${p.id}">${I.edit} Правила</button>` : ''}
+        <button class="btn danger" data-act="pl-del" data-id="${p.id}">${I.trash}</button>
+      </div></div>
+    ${ruleText}${this.bulkBar()}
+    ${tracks.length ? `<div class="tracklist">${tracks.map((t, i) => this.trackRow(t, i, { drag: p.type === 'manual' ? 'pl:' + p.id : (p.type === 'smart' ? '' : ''), pl: p.type === 'manual' ? p.id : '', showAlbum: true })).join('')}</div>`
+      : empty('Пока пусто', p.type === 'smart' ? 'Ослабь правила — или добавь теги альбомам' : 'Добавь треки из альбома или через поиск')}`;
+  },
+  pTags(){
+    return `<div class="page-head"><div><div class="page-title">Теги</div>
+      <div class="page-sub">Метки для альбомов, треков, фильмов и игр. Клик по тегу — подборка. Умные плейлисты строятся по ним.</div></div></div>
+    <div class="grid tags">${DB.tags.map((t, i) => `<div class="card tag-card" style="animation-delay:${i * 40}ms">
+      <div style="display:flex;align-items:center;gap:11px"><span class="tag-dot" style="color:${t.color};background:${t.color}"></span>
+        <span class="t-name">${esc(t.name)}</span></div>
+      <div class="t-count">${tagCount(t.id)} объектов с этим тегом</div>
+      <div class="t-acts">
+        <button class="btn sm" data-act="tag-page" data-id="${t.id}">${I.eye} Подборка</button>
+        <button class="btn sm" data-act="tag-edit-modal" data-id="${t.id}">${I.edit}</button>
+        <button class="btn sm danger" data-act="tag-del" data-id="${t.id}">${I.trash}</button>
+      </div></div>`).join('')}</div>
+    ${!DB.tags.length ? empty('Тегов нет', 'Создай первый — например, «ночь» или «драйв»') : ''}`;
+  },
+  pTag(id){
+    const t = byId('tags', id); if (!t) return empty('Тег не найден');
+    const ids = Object.keys(DB.itemTags).filter(k => DB.itemTags[k].includes(id));
+    const albums = DB.albums.filter(a => ids.includes(a.id));
+    const movies = DB.movies.filter(m => ids.includes(m.id));
+    const games = DB.games.filter(g => ids.includes(g.id));
+    const tracks = DB.tracks.filter(tr => ids.includes(tr.id));
+    return `<span class="back-link" data-act="goto" data-h="#/tags">${I.back} Теги</span>
+    <div class="page-head"><div><div class="page-title" style="display:flex;align-items:center;gap:14px"><span class="tag-dot" style="color:${t.color};background:${t.color};width:20px;height:20px"></span>${esc(t.name)}</div>
+      <div class="page-sub">${ids.length} объектов · ${tracks.length} треков напрямую</div></div>
+      <div class="h-actions"><button class="btn primary" data-act="tag-smart" data-id="${t.id}">${I.spark} Умный плейлист из тега</button></div></div>
+    ${albums.length ? `<div class="section-row"><div class="row-head"><div class="row-title">Альбомы</div></div><div class="grid albums">${albums.map((a, i) => this.albumCard(a, i)).join('')}</div></div>` : ''}
+    ${movies.length ? `<div class="section-row"><div class="row-head"><div class="row-title">Фильмы</div></div><div class="grid posters">${movies.map((m, i) => this.movieCard(m, i)).join('')}</div></div>` : ''}
+    ${games.length ? `<div class="section-row"><div class="row-head"><div class="row-title">Игры</div></div><div class="grid games">${games.map((g, i) => this.gameCard(g, i)).join('')}</div></div>` : ''}
+    ${tracks.length ? `<div class="section-row"><div class="row-head"><div class="row-title">Треки</div></div><div class="tracklist">${tracks.map((tr, i) => this.trackRow(tr, i, { showAlbum: true })).join('')}</div></div>` : ''}
+    ${!ids.length ? empty('Пока ничего не помечено', 'Добавь этот тег альбомам, фильмам или играм') : ''}`;
+  },
+  pSettings(){
+    const roots = DB.settings.roots;
+    const kindName = { music: 'Музыка', movies: 'Фильмы', photos: 'Фото', games: 'Игры' };
+    const needAuth = roots.some(r => r.mode !== 'server' && !Files.ready(r.fid));
+    return `<div class="page-head"><div><div class="page-title">Настройки</div>
+      <div class="page-sub">Папки библиотеки, интеграция с MPC-HC, данные. Всё хранится локально.</div></div></div>
+    <div class="settings-grid">
+      <div class="panel"><h3>Папки библиотеки</h3>
+        <div class="p-sub">Подключи папки на SSD — MeLab прочитает теги, обложки и соберёт библиотеку. Файлы не изменяются. Путь виден у каждой папки; кнопка обновления синхронизирует её автоматически, без проводника.</div>
+        ${roots.map(r => {
+          const active = r.mode === 'server' || Files.ready(r.fid);
+          const base = (r.path || r.name).split(/[\\/]/).pop();
+          return `<div class="root-row">
+          <span class="r-ico">${I.folder}</span>
+          <div style="min-width:0;flex:1">
+            <div class="r-name">${esc(base)} <small style="color:var(--dim);font-weight:600">· ${kindName[r.kind] || r.kind}</small></div>
+            <div class="d-path" style="margin:4px 0 0">${esc(r.path || r.name)}</div>
+          </div>
+          <span class="root-status ${active ? 'ok' : 'warn'}">${active ? 'активна' : 'переподключить'}</span>
+          <div class="r-acts">
+            ${!active && r.mode === 'input' ? `<button class="btn sm primary" data-act="folder-relink" data-id="${r.fid}" title="Переподключить">${I.link}</button>` : ''}
+            <button class="btn sm" data-act="folder-rescan" data-id="${r.fid}" title="Синхронизировать">${I.refresh}</button>
+            <button class="btn sm danger" data-act="folder-disconnect" data-id="${r.fid}" title="Отключить">${I.x}</button>
+          </div></div>`;
+        }).join('') || '<div class="p-sub">Пока ни одной папки. Начни с музыки.</div>'}
+        ${needAuth ? `<button class="btn primary" data-act="folder-restore" style="margin:6px 0 12px">${I.link} Восстановить / переподключить папки</button>` : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn sm" data-act="path-modal" data-kind="music">${I.plus} Музыка</button>
+          <button class="btn sm" data-act="path-modal" data-kind="movies">${I.plus} Фильмы</button>
+          <button class="btn sm" data-act="path-modal" data-kind="photos">${I.plus} Фото</button>
+          <button class="btn sm" data-act="path-modal" data-kind="games">${I.plus} Игры</button>
+        </div></div>
+      <div class="panel"><h3>MPC-HC (K-Lite)</h3>
+        <div class="p-sub">Чтобы MeLab управлял дорожками и субтитрами: в MPC-HC открой <b>View → Options → Player → Web Interface</b> и включи <b>Listen on port</b>. Затем проверь связь:</div>
+        <div class="field"><label>Порт веб-интерфейса MPC-HC</label><input type="number" id="mpc-port" value="${DB.settings.mpcPort || 13579}"></div>
+        <button class="btn" data-act="mpc-test">${I.link} Проверить связь</button>
+        <div class="p-sub" style="margin-top:14px">Фильмы из подключённой папки открываются в кино-режиме MeLab; для mkv с несколькими дорожками используй MPC-HC — путь к файлу можно скопировать из карточки фильма.</div></div>
+      <div class="panel"><h3>Данные</h3>
+        <div class="p-sub">Библиотека, рейтинги, теги и плейлисты — в одном JSON. Перенеси на другой ПК вместе с папкой MeLab.</div>
+        <div style="display:flex;gap:9px;flex-wrap:wrap">
+          <button class="btn" data-act="data-export">${I.down} Экспорт JSON</button>
+          <button class="btn" data-act="data-import">${I.up} Импорт JSON</button>
+          <button class="btn danger" data-act="data-reset">${I.trash} Сброс к демо</button>
+        </div></div>
+      <div class="panel"><h3>Горячие клавиши</h3>
+        <div class="hotkeys">
+          <div><kbd>Пробел</kbd> играть / пауза</div>
+          <div><kbd>←</kbd><kbd>→</kbd> перемотка ±5 сек</div>
+          <div><kbd>N</kbd> полноэкранный плеер</div>
+          <div><kbd>/</kbd> поиск</div>
+          <div><kbd>Esc</kbd> закрыть оверлей</div>
+        </div>
+        <div class="p-sub" style="margin-top:14px">MeLab v1.0 · portable · всё офлайн. Обложки можно перетаскивать прямо на карточки.</div></div>
+    </div>`;
+  },
+  // ---------- плеер-бар / Now Playing ----------
+  updatePlayer(){
+    const t = Player.current;
+    const bar = $('#playerbar');
+    bar.classList.toggle('idle', !t);
+    if (t) {
+      const al = albumOf(t), ar = al && artistOf(al);
+      $('#pb-cover').src = al ? Covers.src('album', al) : Covers.album(t.seed, t.title);
+      $('#pb-title').textContent = t.title;
+      $('#pb-artist').textContent = ar?.name || '';
+      $('#np-cover').src = al ? Covers.src('album', al) : Covers.album(t.seed, t.title);
+      $('#np-bg').style.backgroundImage = `url(${al ? Covers.src('album', al) : Covers.album(t.seed, t.title)})`;
+      $('#np-title').textContent = t.title;
+      $('#np-artist').textContent = ar?.name || '';
+      $('#np-album').textContent = al ? `${al.title} · ${al.year || ''}` : '';
+      $('#np-album').dataset.id = al?.id || '';
+      $('#btn-fav').classList.toggle('on', !!DB.favs[t.id]);
+    }
+    const playing = Player.playing;
+    $('#ico-play').classList.toggle('hidden', playing);
+    $('#ico-pause').classList.toggle('hidden', !playing);
+    $('#np-play').innerHTML = playing ? '<svg viewBox="0 0 24 24"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>' : I.play;
+    $('#btn-shuffle').classList.toggle('on', Player.shuffle);
+    $('#np-shuffle').classList.toggle('on', Player.shuffle);
+    $('#btn-repeat').classList.toggle('on', Player.repeat > 0);
+    $('#np-repeat').classList.toggle('on', Player.repeat > 0);
+    $('#repeat-one').classList.toggle('hidden', Player.repeat !== 2);
+    document.querySelectorAll('.trow.playing').forEach(el => { if (el.dataset.id !== t?.id) el.classList.remove('playing') });
+    this.renderQueue();
+  },
+  updateVol(){
+    const v = Math.round(Player.vol() * 100);
+    const s = $('#pb-vol'); s.value = v; s.style.setProperty('--fill', v + '%');
+    $('#btn-mute').classList.toggle('on', Player._muted);
+  },
+  tickProgress(){
+    const d = Player.dur(), p = Player.pos();
+    const fill = d ? (p / d * 1000) : 0;
+    for (const id of ['pb-seek', 'np-seek']) {
+      const s = $('#' + id); if (!s || document.activeElement === s) continue;
+      s.value = fill; s.style.setProperty('--fill', (fill / 10) + '%');
+    }
+    $('#pb-cur').textContent = fmt(p); $('#pb-dur').textContent = fmt(d);
+    $('#np-cur').textContent = fmt(p); $('#np-dur').textContent = fmt(d);
+  },
+  renderQueue(){
+    const box = $('#np-queue'); if (!box) return;
+    $('#np-q-count').textContent = Player.queue.length ? `${Player.qi + 1} / ${Player.queue.length}` : '';
+    box.innerHTML = Player.queue.map((t, i) => {
+      const al = albumOf(t);
+      return `<div class="qrow ${i === Player.qi ? 'cur' : ''}" draggable="true" data-drag="q" data-idx="${i}" data-act="q-play" data-i="${i}">
+        <img src="${al ? Covers.src('album', al) : Covers.album(t.seed, t.title)}" alt="">
+        <div class="q-t">${esc(t.title)}<small>${esc(al ? artistOf(al)?.name || '' : '')}</small></div>
+        <span class="mono">${t.dur ? fmt(t.dur) : ''}</span>
+        <button class="q-x" data-act="q-remove" data-i="${i}">${I.x}</button></div>`;
+    }).join('') || '<div class="empty" style="padding:30px"><b>Очередь пуста</b>Добавь треки кнопкой «В очередь»</div>';
+  },
+  openNP(){ if (!Player.current) { this.toast('Сначала выбери трек', 'info'); return }
+    $('#nowplaying').classList.remove('hidden'); this.renderQueue(); this.updatePlayer() },
+  closeNP(){ $('#nowplaying').classList.add('hidden') },
+  // ---------- drawer ----------
+  drawer(kind, id){
+    const root = $('#drawer-root');
+    let inner = '';
+    if (kind === 'movie') {
+      const m = byId('movies', id); if (!m) return;
+      const pct = m.dur ? Math.min(100, (m.resume || 0) / m.dur * 100) : 0;
+      inner = `<img class="d-cover poster" src="${Covers.src('poster', m)}" data-act="cover-pick" data-id="${m.id}" title="Клик — сменить обложку">
+        <h2>${esc(m.title)}</h2><div class="d-sub">${m.year || '—'} · ${esc(m.genre || 'без жанра')} · ${m.dur ? fmt(m.dur) : 'длительность неизвестна'}</div>
+        ${this.rateSeg(m.id)}${this.tagEditor(m.id)}
+        ${m.resume > 60 && !m.watched ? `<div class="card-progress" style="margin:12px 0"><i style="width:${pct}%"></i></div><div class="d-sub">Остановился на ${fmt(m.resume)}</div>` : ''}
+        <div class="d-acts">
+          <button class="btn primary" data-act="cine-open" data-id="${m.id}">${I.play} ${m.resume > 60 && !m.watched ? 'Продолжить' : 'Смотреть'}</button>
+          <button class="btn" data-act="movie-watched" data-id="${m.id}">${I.check} ${m.watched ? 'Не просмотрен' : 'Просмотрен'}</button>
+          <button class="btn" data-act="movie-edit" data-id="${m.id}">${I.edit}</button>
+          <button class="btn danger" data-act="movie-del" data-id="${m.id}">${I.trash}</button>
+        </div>
+        ${m.fid ? `<div class="d-kv"><span>Файл</span><b>${esc(m.title)}.${m.playable === false ? 'mkv' : 'mp4'}</b></div>
+          <button class="btn sm" data-act="copy-path" data-id="${m.id}">${I.copy} Скопировать имя файла для MPC-HC</button>` : ''}
+        ${m.playable === false ? `<div class="p-sub" style="color:var(--amber);margin-top:10px">mkv не воспроизводится в браузере — открой файл в MPC-HC (он поддерживает выбор дорожек и субтитров).</div>` : ''}`;
+    } else if (kind === 'game') {
+      const g = byId('games', id); if (!g) return;
+      inner = `<img class="d-cover" src="${Covers.src('game', g)}" data-act="cover-pick" data-id="${g.id}" title="Клик — сменить обложку">
+        <h2>${esc(g.title)}</h2><div class="d-sub">${g.year || '—'} · ${esc(g.genre || 'без жанра')}</div>
+        ${this.rateSeg(g.id)}${this.tagEditor(g.id)}
+        <div class="d-kv"><span>Суммарно наиграно</span><b style="color:var(--green)">${hrs(g.hours)}</b></div>
+        <div class="d-kv"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleString('ru-RU') : '—'}</b></div>
+        ${g.exe ? `<div class="d-path">${esc(g.exe)}</div>` : ''}
+        <div class="d-acts">
+          <button class="btn primary" data-act="game-play" data-id="${g.id}">${I.play} Играть (сессия)</button>
+          ${g.exe ? `<button class="btn" data-act="copy-exe" data-id="${g.id}">${I.copy} Путь</button>` : ''}
+          <button class="btn" data-act="game-edit" data-id="${g.id}">${I.edit}</button>
+          <button class="btn danger" data-act="game-del" data-id="${g.id}">${I.trash}</button>
+        </div>
+        <div class="p-sub">«Играть» запускает счётчик сессии — время суммируется в карточке. Автозапуск exe появится с Python-мостом; путь можно скопировать и сделать ярлык.</div>`;
+    } else return;
+    root.innerHTML = `<div class="scrim" data-act="drawer-close"></div>
+      <div class="drawer"><button class="d-close" data-act="drawer-close">${I.x}</button>${inner}</div>`;
+  },
+  closeDrawer(){ $('#drawer-root').innerHTML = '' },
+  // ---------- modal ----------
+  modal(html){ $('#modal-root').innerHTML = `<div class="scrim" data-act="modal-close"></div><div class="modal">${html}</div>` },
+  closeModal(){ $('#modal-root').innerHTML = '' },
+  toast(msg, type = 'ok', action){
+    const box = $('#toasts');
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.innerHTML = `${type === 'ok' ? I.check : type === 'err' ? I.alert : I.spark}<span>${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}`;
+    if (action) el.querySelector('button').onclick = () => { action.fn(); el.remove() };
+    box.appendChild(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 350) }, action ? 6000 : 3200);
+  },
+  confirm(msg, fn, label = 'Удалить'){
+    this.modal(`<h3>${esc(msg)}</h3><div class="m-acts">
+      <button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn danger" id="confirm-yes">${label}</button></div>`);
+    $('#confirm-yes').onclick = () => { this.closeModal(); fn() };
+  },
+  undoable(msg, fn){
+    const s = snap(); fn();
+    this.toast(msg, 'ok', { label: 'Отменить', fn: () => restore(s) });
+  },
+  // ---------- session ----------
+  sessionBanner(){
+    const b = $('#session-banner');
+    if (!DB.session) { b.classList.add('hidden'); return }
+    const g = byId('games', DB.session.g);
+    b.classList.remove('hidden');
+    b.innerHTML = `<span class="s-dot"></span><span class="s-name">${esc(g?.title || 'Игра')}</span>
+      <span class="s-time" id="session-time">0:00:00</span>
+      <button class="btn sm primary" data-act="game-stop">${I.check} Завершить</button>`;
+  },
+  // ---------- cinema ----------
+  openCine(id){
+    const m = byId('movies', id); if (!m) return;
+    if (m.playable === false) { this.toast('mkv — открой в MPC-HC (путь в карточке фильма)', 'info'); this.drawer('movie', id); return }
+    Player.pause();
+    this.cine = { m, pos: m.resume || 0, playing: true, dur: m.dur || 5400, subs: this.seedSubs(m) };
+    $('#cine-title').textContent = m.title + (m.year ? ` (${m.year})` : '');
+    $('#cine-audio').innerHTML = m.audio.map((a, i) => `<option value="${i}" ${i === m.audioIdx ? 'selected' : ''}>${esc(a)}</option>`).join('');
+    $('#cine-subs').innerHTML = m.subs.map((s, i) => `<option value="${i}" ${i === m.subIdx ? 'selected' : ''}>${esc(s)}</option>`).join('');
+    $('#cine-dur').textContent = fmt(this.cine.dur);
+    const cv = $('#cine-canvas'), vid = $('#cine-video');
+    if (m.src === 'file' && m.fid) {
+      cv.classList.add('hidden'); vid.classList.remove('hidden');
+      Files.url(m.fid).then(u => { vid.src = u; vid.currentTime = this.cine.pos; vid.play().catch(() => {});
+        vid.onloadedmetadata = () => { this.cine.dur = vid.duration || this.cine.dur; $('#cine-dur').textContent = fmt(this.cine.dur) };
+        if (m.subFid) this.loadSrt(m.subFid);
+      }).catch(() => this.toast('Файл недоступен — восстанови доступ в Настройках', 'err'));
+    } else {
+      vid.classList.add('hidden'); vid.pause(); cv.classList.remove('hidden');
+      cv.width = innerWidth; cv.height = innerHeight;
+      Player.startScore(m.seed + m.audioIdx * 17);
+    }
+    $('#cinema').classList.remove('hidden');
+    $('#cine-play').innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>';
+  },
+  seedSubs(m){
+    const ru = ['Ты слышишь этот гул? Это город дышит.', 'Мы не должны были сюда возвращаться.', 'Свет погаснет через минуту.', 'Останься. Ещё не поздно.', 'Всё, что мы искали, было здесь.', 'Держись ближе к стене.', 'Он знал правду с самого начала.', 'Не оборачивайся.', 'Пора уходить отсюда.', 'Запомни этот момент.'];
+    const en = ['You hear that hum? That\'s the city breathing.', 'We were never meant to come back here.', 'The lights go out in a minute.', 'Stay. It\'s not too late.', 'Everything we searched for was here.', 'Keep close to the wall.', 'He knew the truth all along.', 'Don\'t look back.', 'Time to leave this place.', 'Remember this moment.'];
+    const d = m.dur || 5400;
+    return ru.map((t, i) => ({ t: 20 + i * (d - 60) / ru.length, ru: t, en: en[i] }));
+  },
+  async loadSrt(fid){
+    try { const f = await Files.file(fid); const txt = await f.text();
+      const cues = []; const blocks = txt.replace(/\r/g, '').split('\n\n');
+      for (const b of blocks) { const lines = b.split('\n'); const ti = lines.findIndex(l => l.includes('-->'));
+        if (ti < 0) continue;
+        const p = s => { const m = s.match(/(\d+):(\d+):(\d+)[,.](\d+)/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4] / 1000 : 0 };
+        const [a, b2] = lines[ti].split('-->');
+        cues.push({ a: p(a), b: p(b2), text: lines.slice(ti + 1).join(' ') });
+      }
+      this.cine.srt = cues;
+    } catch {}
+  },
+  closeCine(){
+    if (!this.cine) return;
+    const { m, pos, dur } = this.cine;
+    const vid = $('#cine-video');
+    const p = m.src === 'file' ? vid.currentTime : pos;
+    updMovie(m.id, { resume: Math.floor(p || 0), watched: m.watched || (dur && p / dur >= .9) });
+    vid.pause(); vid.removeAttribute('src');
+    Player.stopScore();
+    $('#cinema').classList.add('hidden');
+    this.cine = null;
+    this.toast('Позиция сохранена', 'ok');
+  },
+  cineTick(dt){
+    if (!this.cine) return;
+    const c = this.cine, m = c.m;
+    const vid = $('#cine-video');
+    if (m.src === 'file') { c.pos = vid.currentTime; c.playing = !vid.paused }
+    else if (c.playing) { c.pos += dt; if (c.pos >= c.dur) { c.pos = c.dur; c.playing = false;
+      $('#cine-play').innerHTML = I.play; updMovie(m.id, { watched: true }) } }
+    const s = $('#cine-seek');
+    if (document.activeElement !== s) { s.value = c.dur ? c.pos / c.dur * 1000 : 0; s.style.setProperty('--fill', (c.dur ? c.pos / c.dur * 100 : 0) + '%') }
+    $('#cine-cur').textContent = fmt(c.pos);
+    // субтитры
+    const subEl = $('#cine-sub');
+    const si = m.subIdx;
+    let text = '';
+    if (c.srt && si === 0) { const cue = c.srt.find(x => c.pos >= x.a && c.pos <= x.b); if (cue) text = cue.text }
+    else if (m.src !== 'file' && si < 2) { const line = c.subs.find(x => c.pos >= x.t && c.pos < x.t + 7);
+      if (line) text = si === 0 ? line.ru : line.en }
+    subEl.innerHTML = text ? `<span>${esc(text)}</span>` : '';
+    // амбиент-визуал
+    if (m.src !== 'file') {
+      const cv = $('#cine-canvas'), x = cv.getContext('2d');
+      const t = performance.now() / 1000;
+      x.fillStyle = '#03020a'; x.fillRect(0, 0, cv.width, cv.height);
+      const hues = [268, 310, 195];
+      for (let i = 0; i < 3; i++) {
+        const cx = cv.width * (.5 + .3 * Math.sin(t * .11 + i * 2.1)), cy = cv.height * (.45 + .25 * Math.cos(t * .09 + i * 1.7));
+        const g = x.createRadialGradient(cx, cy, 0, cx, cy, cv.width * .4);
+        g.addColorStop(0, `hsla(${hues[i]},80%,${30 + 10 * Math.sin(t * .2 + i)}%,.5)`); g.addColorStop(1, 'transparent');
+        x.fillStyle = g; x.fillRect(0, 0, cv.width, cv.height);
+      }
+      x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(0, 0, cv.width, cv.height * .09); x.fillRect(0, cv.height * .91, cv.width, cv.height * .09);
+      if (c.playing) { x.globalAlpha = .05; for (let i = 0; i < 300; i++) { x.fillStyle = Math.random() > .5 ? '#fff' : '#000';
+        x.fillRect(Math.random() * cv.width, Math.random() * cv.height, 1.5, 1.5) } x.globalAlpha = 1 }
+    }
+  },
+  // ---------- lightbox / slideshow ----------
+  openLB(alb, idx){
+    const photos = DB.photos.filter(p => p.album === alb);
+    if (!photos.length) return;
+    this.lb = { photos, i: idx, scale: 1, tx: 0, ty: 0 };
+    $('#lightbox').classList.remove('hidden');
+    this.lbShow();
+  },
+  lbShow(){
+    const { photos, i } = this.lb; const p = photos[i];
+    const src = p.src === 'file' ? (Files.urlSync(p.fid) || '') : Covers.src('photo', p);
+    const img = $('#lb-img'); img.src = src;
+    this.lb.scale = 1; this.lb.tx = 0; this.lb.ty = 0;
+    img.style.transform = 'none';
+    $('#lb-count').textContent = `${i + 1} / ${photos.length} · ${p.name}`;
+  },
+  lbNav(d){ if (!this.lb) return; this.lb.i = (this.lb.i + d + this.lb.photos.length) % this.lb.photos.length; this.lbShow() },
+  closeLB(){ $('#lightbox').classList.add('hidden'); this.lb = null },
+  ssStart(alb){
+    const photos = DB.photos.filter(p => p.album === alb);
+    if (!photos.length) return;
+    this.ss = { photos, i: 0, playing: true, t: 0, dur: 4.5 };
+    $('#slideshow').classList.remove('hidden');
+    this.ssShow();
+  },
+  ssShow(){
+    const p = this.ss.photos[this.ss.i];
+    const src = p.src === 'file' ? (Files.urlSync(p.fid) || '') : Covers.src('photo', p);
+    const img = $('#ss-img');
+    img.style.animation = 'none'; void img.offsetWidth; img.style.animation = '';
+    img.src = src; this.ss.t = 0;
+  },
+  ssTick(dt){
+    if (!this.ss || !this.ss.playing) return;
+    this.ss.t += dt;
+    $('#ss-bar').style.width = Math.min(100, this.ss.t / this.ss.dur * 100) + '%';
+    if (this.ss.t >= this.ss.dur) { this.ss.i = (this.ss.i + 1) % this.ss.photos.length; this.ssShow() }
+  },
+  closeSS(){ $('#slideshow').classList.add('hidden'); this.ss = null },
+  // ---------- поиск ----------
+  search(q){
+    const box = $('#omni-results');
+    q = q.trim().toLowerCase();
+    if (q.length < 2) { box.classList.remove('open'); return }
+    const groups = [];
+    const push = (label, items) => { if (items.length) groups.push(`<div class="omni-group">${label}</div>` + items.join('')) };
+    push('Исполнители', DB.artists.filter(a => a.name.toLowerCase().includes(q)).slice(0, 4).map(a =>
+      `<div class="omni-item" data-act="goto" data-h="#/artist/${a.id}"><img src="${Covers.src('artist', a)}"><span>${esc(a.name)}</span><small>артист</small></div>`));
+    push('Альбомы', DB.albums.filter(a => a.title.toLowerCase().includes(q)).slice(0, 5).map(a =>
+      `<div class="omni-item" data-act="goto" data-h="#/album/${a.id}"><img src="${Covers.src('album', a)}"><span>${esc(a.title)}</span><small>${esc(artistOf(a)?.name || '')}</small></div>`));
+    push('Треки', DB.tracks.filter(t => t.title.toLowerCase().includes(q)).slice(0, 6).map(t =>
+      `<div class="omni-item" data-act="omni-play" data-id="${t.id}"><img src="${Covers.src('album', albumOf(t) || { id: t.album, seed: t.seed, title: t.title })}"><span>${esc(t.title)}</span><small>${esc(artistOf(albumOf(t) || {})?.name || '')}</small></div>`));
+    push('Фильмы', DB.movies.filter(m => m.title.toLowerCase().includes(q)).slice(0, 4).map(m =>
+      `<div class="omni-item" data-act="drawer" data-kind="movie" data-id="${m.id}"><img src="${Covers.src('poster', m)}"><span>${esc(m.title)}</span><small>фильм</small></div>`));
+    push('Игры', DB.games.filter(g => g.title.toLowerCase().includes(q)).slice(0, 4).map(g =>
+      `<div class="omni-item" data-act="drawer" data-kind="game" data-id="${g.id}"><img src="${Covers.src('game', g)}"><span>${esc(g.title)}</span><small>игра</small></div>`));
+    push('Плейлисты', DB.playlists.filter(p => p.name.toLowerCase().includes(q)).slice(0, 4).map(p =>
+      `<div class="omni-item" data-act="goto" data-h="#/playlist/${p.id}"><span style="width:34px;text-align:center">${I.list}</span><span>${esc(p.name)}</span><small>${p.type === 'smart' ? 'умный' : 'ручной'}</small></div>`));
+    push('Теги', DB.tags.filter(t => t.name.toLowerCase().includes(q)).slice(0, 4).map(t =>
+      `<div class="omni-item" data-act="tag-page" data-id="${t.id}"><span class="tag-dot" style="color:${t.color};background:${t.color};margin:0 10px"></span><span>${esc(t.name)}</span><small>тег</small></div>`));
+    box.innerHTML = groups.join('') || '<div class="omni-group">Ничего не нашлось</div>';
+    box.classList.add('open');
+  },
+  // ---------- модалки ----------
+  plModal(pl){
+    const isSmart = pl ? pl.type === 'smart' : false;
+    const r = pl?.rules || { all: [], any: [], genre: '', y0: '', y1: '', minRating: '', fmt: '', sort: 'title', limit: 50 };
+    const genres = [...new Set(DB.albums.map(a => a.genre).filter(Boolean))];
+    this.modal(`<h3>${pl ? 'Правила плейлиста' : 'Новый плейлист'}</h3>
+      ${pl ? '' : `<div class="field"><label>Название</label><input id="pl-name" placeholder="Например: Ночной драйв"></div>
+      <div class="field"><label>Тип</label><select id="pl-type"><option value="manual">Ручной — свой порядок треков</option><option value="smart">Умный — по правилам, обновляется сам</option></select></div>`}
+      <div id="rules-wrap" class="${pl && !isSmart ? 'hidden' : ''}">
+        <div class="field"><label>Должны быть ВСЕ теги</label><div class="tagpick" id="r-all">${DB.tags.map(t => `<button class="fchip ${r.all.includes(t.id) ? 'on' : ''}" data-rule-tag="all" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>
+        <div class="field"><label>Достаточно ЛЮБОГО из тегов</label><div class="tagpick" id="r-any">${DB.tags.map(t => `<button class="fchip ${r.any.includes(t.id) ? 'on' : ''}" data-rule-tag="any" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>
+        <div class="field-row">
+          <div class="field"><label>Жанр</label><select id="r-genre"><option value="">Любой</option>${genres.map(g => `<option ${r.genre === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></div>
+          <div class="field"><label>Формат</label><select id="r-fmt"><option value="">Любой</option><option value="flac" ${r.fmt === 'flac' ? 'selected' : ''}>FLAC</option><option value="mp3" ${r.fmt === 'mp3' ? 'selected' : ''}>MP3</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Год от</label><input id="r-y0" type="number" placeholder="2015" value="${r.y0}"></div>
+          <div class="field"><label>Год до</label><input id="r-y1" type="number" placeholder="2026" value="${r.y1}"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Рейтинг альбома ≥</label><select id="r-min"><option value="">Не важно</option>${[6, 7, 8, 9, 10].map(n => `<option ${+r.minRating === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+          <div class="field"><label>Сортировка</label><select id="r-sort"><option value="title" ${r.sort === 'title' ? 'selected' : ''}>По названию</option><option value="year" ${r.sort === 'year' ? 'selected' : ''}>По году</option><option value="rating" ${r.sort === 'rating' ? 'selected' : ''}>По рейтингу</option><option value="random" ${r.sort === 'random' ? 'selected' : ''}>Микс</option></select></div>
+        </div>
+        <div class="field"><label>Лимит треков</label><input id="r-limit" type="number" value="${r.limit || 50}"></div>
+      </div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="pl-save">${pl ? 'Сохранить' : 'Создать'}</button></div>`);
+    const wrap = $('#rules-wrap');
+    if (!pl) $('#pl-type').onchange = e => wrap.classList.toggle('hidden', e.target.value !== 'smart');
+    document.querySelectorAll('[data-rule-tag]').forEach(b => b.onclick = () => b.classList.toggle('on'));
+    $('#pl-save').onclick = () => {
+      const rules = {
+        all: [...document.querySelectorAll('#r-all .on')].map(b => b.dataset.id),
+        any: [...document.querySelectorAll('#r-any .on')].map(b => b.dataset.id),
+        genre: $('#r-genre').value, fmt: $('#r-fmt').value,
+        y0: $('#r-y0').value, y1: $('#r-y1').value, minRating: $('#r-min').value,
+        sort: $('#r-sort').value, limit: +$('#r-limit').value || 50,
+      };
+      if (pl) { pl.rules = rules; save(); Bus.emit('change'); this.closeModal(); this.toast('Правила сохранены — плейлист пересобран', 'ok') }
+      else {
+        const name = $('#pl-name').value; const type = $('#pl-type').value;
+        const p = createPl(name, type, rules); this.closeModal();
+        this.toast(`Плейлист «${p.name}» создан`, 'ok');
+        location.hash = '#/playlist/' + p.id;
+      }
+    };
+  },
+  plPickModal(tids){
+    const manual = DB.playlists.filter(p => p.type === 'manual');
+    this.modal(`<h3>Добавить в плейлист (${tids.length} тр.)</h3>
+      <div class="plpick">${manual.map(p => `<button data-plpick="${p.id}">${I.list} ${esc(p.name)}<small>${plTracks(p).length}</small></button>`).join('') || '<div class="p-sub">Ручных плейлистов нет — создай:</div>'}
+      <button data-plpick="__new">${I.plus} Новый плейлист</button></div>`);
+    document.querySelectorAll('[data-plpick]').forEach(b => b.onclick = () => {
+      const id = b.dataset.plpick;
+      if (id === '__new') { this.closeModal(); this.plModal(); return }
+      addToPl(id, tids); this.closeModal(); this.sel.clear();
+      this.toast(`Добавлено в «${byId('playlists', id).name}»`, 'ok');
+    });
+  },
+  tagEditModal(itemId){
+    this.modal(`<h3>Теги объекта</h3>
+      <div class="tagpick">${DB.tags.map(t => `<button class="fchip ${hasTag(itemId, t.id) ? 'on' : ''}" data-tagtoggle="${t.id}">${esc(t.name)}</button>`).join('')}</div>
+      <div class="field"><label>Новый тег</label><div style="display:flex;gap:8px"><input id="newtag-name" placeholder="например: ночь" style="flex:1"><input id="newtag-color" type="color" value="#a855f7" style="width:46px;padding:3px"></div></div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Готово</button>
+      <button class="btn primary" id="newtag-add">${I.plus} Создать и присвоить</button></div>`);
+    document.querySelectorAll('[data-tagtoggle]').forEach(b => b.onclick = () => { toggleTag(itemId, b.dataset.tagtoggle); b.classList.toggle('on') });
+    $('#newtag-add').onclick = () => {
+      const n = $('#newtag-name').value.trim(); if (!n) return;
+      const t = addTag(n, $('#newtag-color').value); toggleTag(itemId, t.id);
+      this.closeModal(); this.toast(`Тег «${t.name}» создан и присвоен`, 'ok');
+    };
+  },
+  pathModal(kind){
+    const kindName = { music: 'Музыка', movies: 'Фильмы', photos: 'Фото', games: 'Игры' };
+    const cur = (DB.settings.roots.find(r => r.kind === kind && r.mode === 'server') || {}).path || '';
+    const ph = { music: 'Z:\\Music', movies: 'D:\\Фильмы', photos: 'D:\\Фото', games: 'D:\\Игры' }[kind];
+    this.modal(`<h3>Папка — ${kindName[kind]}</h3>
+      <div class="field"><label>Путь к папке на диске</label><input id="srv-path" value="${esc(cur)}" placeholder="${ph}"></div>
+      <div class="p-sub">Путь сохранится и будет виден в списке папок. Кнопка обновления синхронизирует её автоматически, без проводника.</div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="srv-go">${I.link} Подключить</button></div>`);
+    $('#srv-go').onclick = () => { const v = $('#srv-path').value; this.closeModal(); Files.connectServer(kind, v) };
+  },
+  tagModal(t){
+    this.modal(`<h3>${t ? 'Тег' : 'Новый тег'}</h3>
+      <div class="field"><label>Название</label><input id="tag-name" value="${t ? esc(t.name) : ''}" placeholder="ночь, драйв, дорога…"></div>
+      <div class="field"><label>Цвет</label><input id="tag-color" type="color" value="${t ? t.color : '#a855f7'}" style="width:64px;height:38px;padding:4px"></div>
+      ${t ? `<div class="field"><label>Объединить с… (все объекты перейдут)</label><select id="tag-merge"><option value="">— не объединять —</option>${DB.tags.filter(x => x.id !== t.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="tag-save">Сохранить</button></div>`);
+    $('#tag-save').onclick = () => {
+      const n = $('#tag-name').value, c = $('#tag-color').value;
+      if (t) { renameTag(t.id, n, c);
+        const m = $('#tag-merge').value; if (m) mergeTag(t.id, m);
+        this.toast('Тег обновлён', 'ok');
+      } else { if (!n.trim()) return; addTag(n, c); this.toast('Тег создан', 'ok') }
+      this.closeModal();
+    };
+  },
+  gameModal(g){
+    this.modal(`<h3>${g ? 'Игра' : 'Новая игра'}</h3>
+      <div class="field"><label>Название</label><input id="g-name" value="${g ? esc(g.title) : ''}"></div>
+      <div class="field-row">
+        <div class="field"><label>Год</label><input id="g-year" type="number" value="${g?.year || ''}"></div>
+        <div class="field"><label>Жанр</label><input id="g-genre" value="${g ? esc(g.genre) : ''}" placeholder="RPG, гонки…"></div>
+      </div>
+      <div class="field"><label>Путь к exe / ярлыку</label><input id="g-exe" value="${g ? esc(g.exe || '') : ''}" placeholder="D:\\Games\\MyGame\\game.exe"></div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="g-save">Сохранить</button></div>`);
+    $('#g-save').onclick = () => {
+      const o = { title: $('#g-name').value.trim() || 'Без названия', year: +$('#g-year').value || 0, genre: $('#g-genre').value.trim(), exe: $('#g-exe').value.trim() };
+      if (g) { updGame(g.id, o); this.toast('Игра обновлена', 'ok') } else { addGame(o); this.toast('Игра добавлена', 'ok') }
+      this.closeModal();
+    };
+  },
+  movieModal(m){
+    this.modal(`<h3>${m ? 'Фильм' : 'Новый фильм'}</h3>
+      <div class="field"><label>Название</label><input id="m-name" value="${m ? esc(m.title) : ''}"></div>
+      <div class="field-row">
+        <div class="field"><label>Год</label><input id="m-year" type="number" value="${m?.year || ''}"></div>
+        <div class="field"><label>Длительность, мин</label><input id="m-dur" type="number" value="${m ? Math.round((m.dur || 0) / 60) : ''}"></div>
+      </div>
+      <div class="field"><label>Жанр</label><input id="m-genre" value="${m ? esc(m.genre) : ''}"></div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="m-save">Сохранить</button></div>`);
+    $('#m-save').onclick = () => {
+      const o = { title: $('#m-name').value.trim() || 'Без названия', year: +$('#m-year').value || 0, dur: (+$('#m-dur').value || 0) * 60, genre: $('#m-genre').value.trim() };
+      if (m) { updMovie(m.id, o); this.toast('Фильм обновлён', 'ok') } else { addMovie(o); this.toast('Фильм добавлен', 'ok') }
+      this.closeModal();
+    };
+  },
+  // ---------- глобальные события ----------
+  bindGlobal(){
+    document.addEventListener('click', e => {
+      const t = e.target.closest('[data-act]');
+      // чекбоксы выбора не должны запускать трек
+      if (e.target.matches('[data-sel]')) return;
+      if (!t) { if (!e.target.closest('.omni')) $('#omni-results').classList.remove('open'); return }
+      const act = t.dataset.act, id = t.dataset.id;
+      const stop = () => { e.stopPropagation(); e.preventDefault() };
+      switch (act) {
+        case 'nav': case 'goto': stop(); location.hash = t.dataset.h; this.closeDrawer(); break;
+        case 'tag-page': stop(); location.hash = '#/tag/' + id; this.closeDrawer(); break;
+        case 'play-track': { stop(); const tr = byId('tracks', id); if (!tr) break;
+          const alb = t.dataset.album; const list = alb ? DB.tracks.filter(x => x.album === alb).sort((a, b) => (a.no || 0) - (b.no || 0)) : DB.tracks;
+          Player.playList(list, Math.max(0, list.findIndex(x => x.id === id))); break }
+        case 'omni-play': { stop(); const tr = byId('tracks', id); if (tr) Player.playTrack(tr); $('#omni-results').classList.remove('open'); $('#omni').value = ''; break }
+        case 'play-album': stop(); Player.playAlbum(id); break;
+        case 'play-artist': { stop(); const list = DB.tracks.filter(x => x.artist === id); Player.playList(list, 0); break }
+        case 'queue-album': stop(); DB.tracks.filter(x => x.album === id).forEach(x => Player.addQueue(x.id)); this.toast('Альбом добавлен в очередь', 'ok'); break;
+        case 'queue-artist': stop(); DB.tracks.filter(x => x.artist === id).forEach(x => Player.addQueue(x.id)); this.toast('Все треки в очереди', 'ok'); break;
+        case 'play-next': stop(); Player.playNext(id); this.toast('Будет играть следующим', 'ok'); break;
+        case 'queue-add': stop(); Player.addQueue(id); this.toast('Добавлено в очередь', 'ok'); break;
+        case 'toggle': stop(); Player.toggle(); break;
+        case 'prev': stop(); Player.prev(); break;
+        case 'next': stop(); Player.next(); break;
+        case 'shuffle': stop(); Player.shuffle = !Player.shuffle; this.updatePlayer(); break;
+        case 'repeat': stop(); Player.repeat = (Player.repeat + 1) % 3; this.updatePlayer();
+          this.toast(['Повтор выключен', 'Повтор очереди', 'Повтор трека'][Player.repeat], 'info'); break;
+        case 'mute': stop(); Player.mute(); break;
+        case 'fav': stop(); if (Player.current) { toggleFav(Player.current.id); this.updatePlayer() } break;
+        case 'np-open': stop(); this.openNP(); break;
+        case 'np-close': stop(); this.closeNP(); break;
+        case 'np-goto-album': stop(); if (t.dataset.id) { this.closeNP(); location.hash = '#/album/' + t.dataset.id } break;
+        case 'q-play': stop(); Player.playTrack(Player.queue[+t.dataset.i], null, +t.dataset.i); break;
+        case 'q-remove': stop(); Player.removeQueue(+t.dataset.i); break;
+        case 'rate': stop(); rate(id, +t.dataset.n); break;
+        case 'tag-edit': stop(); this.tagEditModal(id); break;
+        case 'fchip': { stop(); const k = t.dataset.key;
+          this.f[k] = this.f[k] === id ? '' : id; this.render(); break }
+        case 'drawer': stop(); this.drawer(t.dataset.kind, id); break;
+        case 'drawer-close': stop(); this.closeDrawer(); break;
+        case 'modal-close': stop(); this.closeModal(); break;
+        case 'pl-create': stop(); this.plModal(); break;
+        case 'pl-edit-rules': stop(); this.plModal(byId('playlists', id)); break;
+        case 'pl-play': { stop(); const p = byId('playlists', id); Player.playList(plTracks(p), 0); break }
+        case 'pl-queue': stop(); plTracks(byId('playlists', id)).forEach(x => Player.addQueue(x.id)); this.toast('Плейлист в очереди', 'ok'); break;
+        case 'pl-del': stop(); this.confirm(`Удалить плейлист «${byId('playlists', id).name}»?`, () =>
+          this.undoable('Плейлист удалён', () => delPl(id))); break;
+        case 'pl-remove': stop(); removeFromPl(t.dataset.pl, +t.dataset.idx); break;
+        case 'track-pl': stop(); this.plPickModal([id]); break;
+        case 'album-pl': stop(); this.plPickModal(DB.tracks.filter(x => x.album === id).map(x => x.id)); break;
+        case 'album-del': stop(); this.confirm('Удалить альбом из библиотеки? (файлы на диске не трогаются)', () =>
+          this.undoable('Альбом удалён', () => delAlbum(id))); break;
+        case 'bulk-clear': stop(); this.sel.clear(); this.render(); break;
+        case 'bulk-pl': stop(); this.plPickModal([...this.sel]); break;
+        case 'bulk-queue': stop(); [...this.sel].forEach(x => Player.addQueue(x)); this.sel.clear(); this.render(); this.toast('Треки в очереди', 'ok'); break;
+        case 'bulk-tag': stop(); this.tagEditModal([...this.sel][0]); this.toast('Тег применится к первому выбранному; для массового — выдели альбом', 'info'); break;
+        case 'tag-create': stop(); this.tagModal(); break;
+        case 'tag-edit-modal': stop(); this.tagModal(byId('tags', id)); break;
+        case 'tag-del': stop(); this.confirm(`Удалить тег «${byId('tags', id).name}»?`, () =>
+          this.undoable('Тег удалён', () => delTag(id))); break;
+        case 'tag-smart': stop(); { const p = createPl(byId('tags', id).name + ' — микс', 'smart',
+          { all: [id], any: [], genre: '', y0: '', y1: '', minRating: '', fmt: '', sort: 'random', limit: 50 });
+          location.hash = '#/playlist/' + p.id; break }
+        case 'game-play': stop(); if (DB.session) { this.toast('Сначала заверши текущую сессию', 'info'); break }
+          startSession(id); this.closeDrawer(); this.toast('Сессия началась — время пошло', 'ok'); break;
+        case 'game-stop': stop(); { const sec = stopSession(); this.toast(`Сессия завершена: +${fmt(sec)}`, 'ok'); break }
+        case 'game-add': stop(); this.gameModal(); break;
+        case 'game-edit': stop(); this.gameModal(byId('games', id)); break;
+        case 'game-del': stop(); this.confirm('Удалить игру из библиотеки?', () =>
+          this.undoable('Игра удалена', () => delGame(id))); break;
+        case 'copy-exe': stop(); navigator.clipboard.writeText(byId('games', id).exe || '').then(() => this.toast('Путь скопирован', 'ok')); break;
+        case 'copy-path': stop(); navigator.clipboard.writeText(byId('movies', id).title || '').then(() => this.toast('Скопировано — вставь в MPC-HC (Ctrl+O)', 'ok')); break;
+        case 'movie-add': stop(); this.movieModal(); break;
+        case 'movie-edit': stop(); this.movieModal(byId('movies', id)); break;
+        case 'movie-del': stop(); this.confirm('Удалить фильм из библиотеки?', () =>
+          this.undoable('Фильм удалён', () => { delMovie(id); this.closeDrawer() })); break;
+        case 'movie-watched': stop(); { const m = byId('movies', id); updMovie(id, { watched: !m.watched, resume: m.watched ? m.resume : 0 }); this.drawer('movie', id); break }
+        case 'cine-open': stop(); this.closeDrawer(); this.openCine(id); break;
+        case 'cine-close': stop(); this.closeCine(); break;
+        case 'cine-toggle': stop(); if (!this.cine) break;
+          if (this.cine.m.src === 'file') { const v = $('#cine-video'); v.paused ? v.play() : v.pause() }
+          else { this.cine.playing = !this.cine.playing;
+            if (this.cine.playing) Player.startScore(this.cine.m.seed + this.cine.m.audioIdx * 17); else Player.stopScore() }
+          $('#cine-play').innerHTML = this.cine.playing ? '<svg viewBox="0 0 24 24"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>' : I.play; break;
+        case 'lb-open': stop(); this.openLB(t.dataset.alb, +t.dataset.idx); break;
+        case 'lb-close': stop(); this.closeLB(); break;
+        case 'lb-prev': stop(); this.lbNav(-1); break;
+        case 'lb-next': stop(); this.lbNav(1); break;
+        case 'ss-start': stop(); this.ssStart(id); break;
+        case 'ss-close': stop(); this.closeSS(); break;
+        case 'ss-prev': stop(); if (this.ss) { this.ss.i = (this.ss.i - 1 + this.ss.photos.length) % this.ss.photos.length; this.ssShow() } break;
+        case 'ss-next': stop(); if (this.ss) { this.ss.i = (this.ss.i + 1) % this.ss.photos.length; this.ssShow() } break;
+        case 'ss-toggle': stop(); if (this.ss) { this.ss.playing = !this.ss.playing;
+          $('#ss-play').innerHTML = this.ss.playing ? '<svg viewBox="0 0 24 24"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>' : I.play } break;
+        case 'music-sync': { stop(); const r = DB.settings.roots.find(x => x.kind === 'music');
+          if (!r) { this.toast('Сначала подключи папку с музыкой', 'info'); break }
+          Files.rescan(r.fid); break }
+        case 'path-modal': stop(); this.pathModal(t.dataset.kind); break;
+        case 'server-connect': { stop(); const k=t.dataset.kind; const inp=document.getElementById('path-'+k);
+          Files.connectServer(k, inp?inp.value:''); break }
+        case 'folder-connect': stop(); Files.pick(t.dataset.kind); break;
+        case 'folder-rescan': stop(); Files.rescan(id); break;
+        case 'folder-relink': stop(); Files.relink(id); break;
+        case 'folder-disconnect': stop(); this.confirm('Отключить папку? Записи исчезнут из библиотеки (файлы на диске останутся)', () =>
+          this.undoable('Папка отключена', () => Files.disconnect(id))); break;
+        case 'folder-restore': stop(); Files.restoreAuth().then(n => this.toast(n ? 'Доступ восстановлен' : 'Доступ не выдан', n ? 'ok' : 'err')); break;
+        case 'mpc-test': { stop(); const port = +$('#mpc-port').value || 13579;
+          DB.settings.mpcPort = port; save();
+          const ctrl = new AbortController(); setTimeout(() => ctrl.abort(), 2000);
+          fetch(`http://localhost:${port}/variables.html`, { mode: 'no-cors', signal: ctrl.signal })
+            .then(() => this.toast('MPC-HC на связи! Веб-интерфейс работает', 'ok'))
+            .catch(() => this.toast('MPC-HC не отвечает. Запусти плеер и включи Web Interface', 'err')); break }
+        case 'data-export': { stop(); const blob = new Blob([JSON.stringify(DB, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'melab-backup.json'; a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 5000); this.toast('Экспорт сохранён', 'ok'); break }
+        case 'data-import': stop(); $('#importfile').click(); break;
+        case 'data-reset': stop(); this.confirm('Сбросить всё к демо-библиотеке?', () =>
+          this.undoable('Сброс выполнен', () => { localStorage.removeItem('melab.db.v1'); location.reload() })); break;
+        case 'cover-pick': stop(); this.coverPickId = id; $('#coverfile').click(); break;
+      }
+    });
+    // фильтры и ввод
+    document.addEventListener('input', e => {
+      const el = e.target;
+      if (el.id === 'omni') { this.search(el.value); return }
+      if (el.dataset.filter !== undefined) { this.f[el.dataset.filter] = el.value;
+        clearTimeout(this._ft); this._ft = setTimeout(() => { this.render();
+          const inp = document.querySelector(`[data-filter="${el.dataset.filter}"]`);
+          if (inp && inp.type === 'text') { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length) } }, 250); return }
+      if (el.dataset.seek !== undefined) { const d = Player.dur(); Player.seek(el.value / 1000 * d);
+        el.style.setProperty('--fill', (el.value / 10) + '%'); return }
+      if (el.dataset.vol !== undefined) { Player.setVol(el.value / 100); el.style.setProperty('--fill', el.value + '%'); return }
+      if (el.id === 'cine-seek' && this.cine) { const p = el.value / 1000 * this.cine.dur;
+        if (this.cine.m.src === 'file') $('#cine-video').currentTime = p; else this.cine.pos = p;
+        el.style.setProperty('--fill', (el.value / 10) + '%'); return }
+    });
+    document.addEventListener('change', e => {
+      const el = e.target;
+      if (el.dataset.sel) { el.checked ? this.sel.add(el.dataset.sel) : this.sel.delete(el.dataset.sel);
+        const v = $('#view'); const sc = v.scrollTop; this.render(); v.scrollTop = sc; return }
+      if (el.dataset.filter !== undefined) { this.f[el.dataset.filter] = el.value; this.render(); return }
+      if (el.id === 'cine-audio' && this.cine) { const m = this.cine.m; m.audioIdx = +el.value; save();
+        if (m.src !== 'file' && this.cine.playing) Player.startScore(m.seed + m.audioIdx * 17);
+        this.toast('Аудиодорожка: ' + m.audio[m.audioIdx], 'info'); return }
+      if (el.id === 'cine-subs' && this.cine) { this.cine.m.subIdx = +el.value; save();
+        this.toast('Субтитры: ' + this.cine.m.subs[this.cine.m.subIdx], 'info'); return }
+      if (el.id === 'coverfile' && this.coverPickId && el.files[0]) {
+        Covers.setCustom(this.coverPickId, el.files[0]); Bus.emit('change'); this.toast('Обложка обновлена', 'ok');
+        el.value = ''; this.closeDrawer(); return }
+      if (el.id === 'importfile' && el.files[0]) {
+        const f = el.files[0]; const rd = new FileReader();
+        rd.onload = () => { try { const data = JSON.parse(rd.result);
+          if (data.v !== 1) throw 0; const s = snap();
+          localStorage.setItem('melab.db.v1', JSON.stringify(data)); location.reload();
+        } catch { this.toast('Неверный файл备份', 'err') } };
+        rd.readAsText(f); el.value = ''; return }
+    });
+    // drag & drop: очередь, плейлисты, обложки
+    document.addEventListener('dragstart', e => {
+      const d = e.target.closest('[data-drag]');
+      if (d) { this.drag = { type: d.dataset.drag, idx: +d.dataset.idx }; d.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move'; return }
+      const c = e.target.closest('[data-coverdrop]');
+      if (c) this.drag = { type: 'cover', id: c.dataset.coverdrop };
+    });
+    document.addEventListener('dragend', () => { document.querySelectorAll('.dragging,.dragover').forEach(x => x.classList.remove('dragging', 'dragover')); this.drag = null });
+    document.addEventListener('dragover', e => {
+      const d = e.target.closest('[data-drag]');
+      if (d && this.drag && d.dataset.drag === this.drag.type) { e.preventDefault(); d.classList.add('dragover'); return }
+      const c = e.target.closest('[data-coverdrop]');
+      if (c && (this.drag?.type === 'cover' || e.dataTransfer.types.includes('Files'))) { e.preventDefault(); c.classList.add('dragover') }
+    });
+    document.addEventListener('dragleave', e => { const d = e.target.closest('.dragover'); if (d && !d.contains(e.relatedTarget)) d.classList.remove('dragover') });
+    document.addEventListener('drop', e => {
+      const d = e.target.closest('[data-drag]');
+      if (d && this.drag && d.dataset.drag === this.drag.type) {
+        e.preventDefault(); const to = +d.dataset.idx;
+        if (this.drag.type === 'q') Player.moveQueue(this.drag.idx, to);
+        else if (this.drag.type.startsWith('pl:')) reorderPl(this.drag.type.slice(3), this.drag.idx, to);
+        this.drag = null; return;
+      }
+      const c = e.target.closest('[data-coverdrop]');
+      if (c && e.dataTransfer.files.length) {
+        e.preventDefault(); const f = e.dataTransfer.files[0];
+        if (f.type.startsWith('image/')) { Covers.setCustom(c.dataset.coverdrop, f); Bus.emit('change'); this.toast('Обложка применена', 'ok') }
+        this.drag = null;
+      }
+    });
+    // зум в лайтбоксе
+    $('#lb-stage').addEventListener('wheel', e => {
+      if (!this.lb) return; e.preventDefault();
+      this.lb.scale = Math.min(5, Math.max(1, this.lb.scale * (e.deltaY < 0 ? 1.15 : .87)));
+      if (this.lb.scale === 1) { this.lb.tx = 0; this.lb.ty = 0 }
+      $('#lb-img').style.transform = `translate(${this.lb.tx}px,${this.lb.ty}px) scale(${this.lb.scale})`;
+    }, { passive: false });
+    let pan = null;
+    $('#lb-stage').addEventListener('pointerdown', e => { if (this.lb && this.lb.scale > 1) pan = { x: e.clientX - this.lb.tx, y: e.clientY - this.lb.ty } });
+    window.addEventListener('pointermove', e => { if (pan && this.lb) { this.lb.tx = e.clientX - pan.x; this.lb.ty = e.clientY - pan.y;
+      $('#lb-img').style.transform = `translate(${this.lb.tx}px,${this.lb.ty}px) scale(${this.lb.scale})` } });
+    window.addEventListener('pointerup', () => pan = null);
+    // клавиатура
+    document.addEventListener('keydown', e => {
+      const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '');
+      if (e.key === 'Escape') {
+        if (this.cine) this.closeCine(); else if (this.ss) this.closeSS(); else if (this.lb) this.closeLB();
+        else if (!$('#nowplaying').classList.contains('hidden')) this.closeNP();
+        else { this.closeModal(); this.closeDrawer(); $('#omni-results').classList.remove('open') }
+        return;
+      }
+      if (typing) return;
+      if (e.key === ' ') { e.preventDefault(); Player.toggle() }
+      else if (e.key === 'ArrowRight') Player.seek(Player.pos() + 5);
+      else if (e.key === 'ArrowLeft') Player.seek(Player.pos() - 5);
+      else if (e.key.toLowerCase() === 'n') { $('#nowplaying').classList.contains('hidden') ? this.openNP() : this.closeNP() }
+      else if (e.key === '/') { e.preventDefault(); $('#omni').focus() }
+      else if (this.lb && e.key === 'ArrowDown') this.lbNav(1);
+      else if (this.lb && e.key === 'ArrowUp') this.lbNav(-1);
+    });
+    window.addEventListener('resize', () => { if (this.cine && this.cine.m.src !== 'file') {
+      const cv = $('#cine-canvas'); cv.width = innerWidth; cv.height = innerHeight } });
+  },
+  tick(dt){
+    this.tickProgress();
+    if (!$('#nowplaying').classList.contains('hidden')) Player.drawNP($('#np-viz'));
+    Player.drawMini($('#pb-viz'));
+    this.cineTick(dt);
+    this.ssTick(dt);
+    if (DB.session) { const el = $('#session-time'); if (el) el.textContent = fmt((Date.now() - DB.session.start) / 1000) }
+  },
+};
