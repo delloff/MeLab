@@ -1,5 +1,5 @@
 // MeLab — интерфейс.
-import { DB, save, Bus, esc, fmt, hrs, uid, byId, artistOf, albumOf, rating, rate, tagsOf, hasTag, toggleTag, setTags,
+import { DB, save, Bus, esc, fmt, hrs, uid, byId, artistOf, albumOf, rating, rate, tagsOf, hasTag, albumTags, albumHasTag, toggleTag, setTags,
   addTag, renameTag, mergeTag, delTag, tagCount, createPl, delPl, addToPl, reorderPl, removeFromPl, plTracks,
   toggleFav, addGame, updGame, delGame, addMovie, updMovie, delMovie, delAlbum, delPhoto, startSession, stopSession,
   snap, restore } from './store.js';
@@ -39,7 +39,7 @@ const coverDrop = id => `<div class="cover-drop-hint">Отпусти — обл�
 const empty = (t, s) => `<div class="empty">${I.spark}<b>${t}</b>${s || ''}</div>`;
 
 export const UI = {
-  route: '/', f: {}, sel: new Set(), drag: null,
+  route: '/', f: {}, sel: new Set(), drag: null, _drawer: null, _tagEditItem: null,
   lb: null, ss: null, cine: null, coverPickId: null,
   init(){
     this.bindGlobal();
@@ -73,7 +73,7 @@ export const UI = {
       </div>
       <div class="card-body"><div class="card-title">${esc(a.title)}</div>
         <div class="card-sub">${esc(ar?.name || '')} · ${a.year || '—'}</div>
-        <div class="card-tags">${tagsOf(a.id).slice(0, 3).map(t => chip(t)).join('')}</div>
+        <div class="card-tags">${albumTags(a).slice(0, 3).map(t => chip(t)).join('')}</div>
       </div>${coverDrop(a.id)}</div>`;
   },
   artistCard(a, i){
@@ -81,7 +81,8 @@ export const UI = {
     return `<div class="card artist" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="goto" data-h="#/artist/${a.id}">
       <div class="card-cover"><img src="${Covers.src('artist', a)}" alt=""></div>
       <div class="card-body"><div class="card-title">${esc(a.name)}</div>
-      <div class="card-sub">${esc(a.country || a.genre || '')} · ${n} альб.</div></div></div>`;
+      <div class="card-sub">${esc(a.country || a.genre || '')} · ${n} альб.</div>
+      <div class="card-tags" style="justify-content:center">${tagsOf(a.id).slice(0, 3).map(t => chip(t)).join('')}</div></div></div>`;
   },
   movieCard(m, i){
     const pct = m.dur ? Math.min(100, (m.resume || 0) / m.dur * 100) : 0;
@@ -149,8 +150,15 @@ export const UI = {
       ${Array.from({ length: 10 }, (_, i) => `<button class="${i < r ? 'lit' : ''}" data-act="rate" data-id="${id}" data-n="${i + 1}" title="${i + 1}"></button>`).join('')}
     </span><span class="rate-num">${r || '—'}/10</span></div>`;
   },
+  albumTagEditor(a){
+    return `<div class="tagline">${albumTags(a).map(t => hasTag(a.id, t.id)
+      ? `<span class="chip removable" style="color:${t.color};border-color:${t.color}55;background:${t.color}14" data-act="tag-page" data-id="${t.id}">${esc(t.name)}<button class="chip-x" data-act="untag" data-tid="${t.id}" data-item="${a.id}" title="Убрать тег альбома">${I.x}</button></span>`
+      : chip(t, `title="Тег группы — редактируется на странице группы"`)).join('')}
+      <span class="tag-edit" data-act="tag-edit" data-id="${a.id}">+ тег альбома</span>
+      <span class="tag-edit" data-act="goto" data-h="#/artist/${a.artist}">теги группы →</span></div>`;
+  },
   tagEditor(id){
-    return `<div class="tagline">${tagsOf(id).map(t => chip(t, `data-act2="untag" data-tid="${t.id}" data-item="${id}"`)).join('')}
+    return `<div class="tagline">${tagsOf(id).map(t => `<span class="chip removable" style="color:${t.color};border-color:${t.color}55;background:${t.color}14" data-act="tag-page" data-id="${t.id}">${esc(t.name)}<button class="chip-x" data-act="untag" data-tid="${t.id}" data-item="${id}" title="Убрать тег с этого объекта">${I.x}</button></span>`).join('')}
       <span class="tag-edit" data-act="tag-edit" data-id="${id}">+ тег</span></div>`;
   },
   // ---------- страницы ----------
@@ -174,6 +182,7 @@ export const UI = {
     else html = this.pOverview();
     v.innerHTML = html;
     $('#top-actions').innerHTML = actions;
+    if (this._drawer) this.drawer(this._drawer.kind, this._drawer.id);
     this.sideStat();
     this.sessionBanner();
     if (page === 'photoalb') this.loadPhotoAlb(id);
@@ -231,9 +240,9 @@ export const UI = {
     const q = this.fval('mq', '').toLowerCase(), genre = this.fval('mgenre', ''), tag = this.fval('mtag', ''), sort = this.fval('msort', 'name');
     const genres = [...new Set(DB.artists.map(a => a.genre).filter(Boolean))];
     let list = DB.artists.filter(a => (!q || a.name.toLowerCase().includes(q)) && (!genre || a.genre === genre) &&
-      (!tag || DB.albums.some(al => al.artist === a.id && hasTag(al.id, tag))));
+      (!tag || hasTag(a.id, tag) || DB.albums.some(al => al.artist === a.id && hasTag(al.id, tag))));
     list.sort((a, b) => sort === 'albums' ? DB.albums.filter(x => x.artist === b.id).length - DB.albums.filter(x => x.artist === a.id).length : a.name.localeCompare(b.name, 'ru'));
-    const allAlbums = DB.albums.filter(a => (!q || a.title.toLowerCase().includes(q) || artistOf(a)?.name.toLowerCase().includes(q)) && (!genre || a.genre === genre) && (!tag || hasTag(a.id, tag)));
+    const allAlbums = DB.albums.filter(a => (!q || a.title.toLowerCase().includes(q) || artistOf(a)?.name.toLowerCase().includes(q)) && (!genre || a.genre === genre) && (!tag || albumHasTag(a, tag)));
     return `<div class="page-head"><div><div class="page-title">Музыка</div>
       <div class="page-sub">${DB.artists.length} исполнителей · ${DB.albums.length} альбомов · ${DB.tracks.length} треков · mp3 / flac</div></div>
       <div class="h-actions"></div></div>
@@ -256,6 +265,7 @@ export const UI = {
     <div class="artist-hero"><img src="${Covers.src('artist', a)}" alt="">
       <div><h1>${esc(a.name)}</h1>
       <div class="meta">${esc(a.country || '')} ${a.genre ? '· ' + esc(a.genre) : ''} · ${albums.length} альбомов · ${tracks.length} треков · ${hrsT.toFixed(1)} ч</div>
+      ${this.tagEditor(a.id)}
       <div class="h-actions"><button class="btn primary" data-act="play-artist" data-id="${a.id}">${I.play} Слушать всё</button>
       <button class="btn" data-act="queue-artist" data-id="${a.id}">${I.queue} В очередь</button></div></div></div>
     <div class="grid albums">${albums.map((al, i) => this.albumCard(al, i)).join('')}</div>`;
@@ -274,7 +284,7 @@ export const UI = {
         <span class="by" data-act="goto" data-h="#/artist/${a.artist}">${esc(ar?.name || '')}</span>
         <div class="album-meta"><span>${a.year || '—'}</span><span>${esc(a.genre || '')}</span><span>${tracks.length} треков</span><span>${fmt(total)}</span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span></div>
         ${this.rateSeg(a.id)}
-        ${this.tagEditor(a.id)}
+        ${this.albumTagEditor(a)}
         <div class="album-actions">
           <button class="btn primary" data-act="play-album" data-id="${a.id}">${I.play} Слушать альбом</button>
           <button class="btn" data-act="queue-album" data-id="${a.id}">${I.queue} В очередь</button>
@@ -397,7 +407,8 @@ export const UI = {
   pTag(id){
     const t = byId('tags', id); if (!t) return empty('Тег не найден');
     const ids = Object.keys(DB.itemTags).filter(k => DB.itemTags[k].includes(id));
-    const albums = DB.albums.filter(a => ids.includes(a.id));
+    const artists = DB.artists.filter(ar => ids.includes(ar.id));
+    const albums = DB.albums.filter(a => albumHasTag(a, id));
     const movies = DB.movies.filter(m => ids.includes(m.id));
     const games = DB.games.filter(g => ids.includes(g.id));
     const tracks = DB.tracks.filter(tr => ids.includes(tr.id));
@@ -405,6 +416,7 @@ export const UI = {
     <div class="page-head"><div><div class="page-title" style="display:flex;align-items:center;gap:14px"><span class="tag-dot" style="color:${t.color};background:${t.color};width:20px;height:20px"></span>${esc(t.name)}</div>
       <div class="page-sub">${ids.length} объектов · ${tracks.length} треков напрямую</div></div>
       <div class="h-actions"><button class="btn primary" data-act="tag-smart" data-id="${t.id}">${I.spark} Умный плейлист из тега</button></div></div>
+    ${artists.length ? `<div class="section-row"><div class="row-head"><div class="row-title">Группы</div></div><div class="grid artists">${artists.map((a, i) => this.artistCard(a, i)).join('')}</div></div>` : ''}
     ${albums.length ? `<div class="section-row"><div class="row-head"><div class="row-title">Альбомы</div></div><div class="grid albums">${albums.map((a, i) => this.albumCard(a, i)).join('')}</div></div>` : ''}
     ${movies.length ? `<div class="section-row"><div class="row-head"><div class="row-title">Фильмы</div></div><div class="grid posters">${movies.map((m, i) => this.movieCard(m, i)).join('')}</div></div>` : ''}
     ${games.length ? `<div class="section-row"><div class="row-head"><div class="row-title">Игры</div></div><div class="grid games">${games.map((g, i) => this.gameCard(g, i)).join('')}</div></div>` : ''}
@@ -528,6 +540,7 @@ export const UI = {
   closeNP(){ $('#nowplaying').classList.add('hidden') },
   // ---------- drawer ----------
   drawer(kind, id){
+    this._drawer = { kind, id };
     const root = $('#drawer-root');
     let inner = '';
     if (kind === 'movie') {
@@ -565,7 +578,7 @@ export const UI = {
     root.innerHTML = `<div class="scrim" data-act="drawer-close"></div>
       <div class="drawer"><button class="d-close" data-act="drawer-close">${I.x}</button>${inner}</div>`;
   },
-  closeDrawer(){ $('#drawer-root').innerHTML = '' },
+  closeDrawer(){ this._drawer = null; $('#drawer-root').innerHTML = '' },
   // ---------- modal ----------
   modal(html){ $('#modal-root').innerHTML = `<div class="scrim" data-act="modal-close"></div><div class="modal">${html}</div>` },
   closeModal(){ $('#modal-root').innerHTML = '' },
@@ -811,9 +824,17 @@ export const UI = {
     });
   },
   tagEditModal(itemId){
+    this._tagEditItem = itemId;
     this.modal(`<h3>Теги объекта</h3>
-      <div class="tagpick">${DB.tags.map(t => `<button class="fchip ${hasTag(itemId, t.id) ? 'on' : ''}" data-tagtoggle="${t.id}">${esc(t.name)}</button>`).join('')}</div>
-      <div class="field"><label>Новый тег</label><div style="display:flex;gap:8px"><input id="newtag-name" placeholder="например: ночь" style="flex:1"><input id="newtag-color" type="color" value="#a855f7" style="width:46px;padding:3px"></div></div>
+      <div class="tagpick" style="flex-direction:column;align-items:stretch">
+        ${DB.tags.map(t => `<div class="tagrow">
+          <button class="fchip ${hasTag(itemId, t.id) ? 'on' : ''}" data-tagtoggle="${t.id}" style="flex:1;text-align:left">${esc(t.name)}</button>
+          <button class="iconbtn" data-act="tag-delete-global" data-id="${t.id}" title="Удалить тег из всей библиотеки">${I.trash}</button>
+        </div>`).join('')}
+      </div>
+      <div class="p-sub">Клик по тегу — добавить или убрать его с этого объекта. Корзина справа — удалить тег совсем из библиотеки.</div>
+      <div class="field"><label>Новый тег</label><input id="newtag-name" placeholder="например: ночь"></div>
+      ${this.colorField('newtag-color', '#a855f7', 'новый тег')}
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Готово</button>
       <button class="btn primary" id="newtag-add">${I.plus} Создать и присвоить</button></div>`);
     document.querySelectorAll('[data-tagtoggle]').forEach(b => b.onclick = () => { toggleTag(itemId, b.dataset.tagtoggle); b.classList.toggle('on') });
@@ -822,6 +843,25 @@ export const UI = {
       const t = addTag(n, $('#newtag-color').value); toggleTag(itemId, t.id);
       this.closeModal(); this.toast(`Тег «${t.name}» создан и присвоен`, 'ok');
     };
+  },
+  colorField(id, val, name){
+    const presets = ['#a855f7','#ff3df2','#22d3ee','#ffb020','#34d399','#ff4d6d','#60a5fa','#f472b6','#a3e635','#fb923c'];
+    return `<div class="field"><label>Цвет тега</label>
+      <div class="tagpreview"><span class="chip" id="${id}-prev" style="color:${val};border-color:${val}55;background:${val}14">${esc(name || 'новый тег')}</span></div>
+      <div class="swatches" data-colorfor="${id}">
+        ${presets.map(c => `<button class="swatch ${c === val ? 'on' : ''}" data-act="swatch" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
+        <button class="swatch custom" data-act="swatch-custom" data-id="${id}" title="Свой цвет">+</button>
+      </div>
+      <input type="color" id="${id}" value="${val}" class="hidden">
+    </div>`;
+  },
+  syncColor(id){
+    const inp = document.getElementById(id); if (!inp) return;
+    const v = inp.value;
+    const p = document.getElementById(id + '-prev');
+    if (p) { p.style.color = v; p.style.borderColor = v + '55'; p.style.background = v + '14' }
+    document.querySelectorAll(`.swatches[data-colorfor="${id}"] .swatch[data-c]`)
+      .forEach(s => s.classList.toggle('on', s.dataset.c === v));
   },
   pathModal(kind){
     const kindName = { music: 'Музыка', movies: 'Фильмы', photos: 'Фото', games: 'Игры' };
@@ -837,7 +877,7 @@ export const UI = {
   tagModal(t){
     this.modal(`<h3>${t ? 'Тег' : 'Новый тег'}</h3>
       <div class="field"><label>Название</label><input id="tag-name" value="${t ? esc(t.name) : ''}" placeholder="ночь, драйв, дорога…"></div>
-      <div class="field"><label>Цвет</label><input id="tag-color" type="color" value="${t ? t.color : '#a855f7'}" style="width:64px;height:38px;padding:4px"></div>
+      ${this.colorField('tag-color', t ? t.color : '#a855f7', t ? t.name : 'новый тег')}
       ${t ? `<div class="field"><label>Объединить с… (все объекты перейдут)</label><select id="tag-merge"><option value="">— не объединять —</option>${DB.tags.filter(x => x.id !== t.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
       <button class="btn primary" id="tag-save">Сохранить</button></div>`);
@@ -980,6 +1020,15 @@ export const UI = {
         case 'music-sync': { stop(); const r = DB.settings.roots.find(x => x.kind === 'music');
           if (!r) { this.toast('Сначала подключи папку с музыкой', 'info'); break }
           Files.rescan(r.fid); break }
+        case 'untag': { stop(); const item = t.dataset.item, tid = t.dataset.tid;
+          this.undoable('Тег убран с объекта', () => toggleTag(item, tid)); break }
+        case 'tag-delete-global': { stop(); const tid = t.dataset.id; const item = this._tagEditItem;
+          this.confirm(`Удалить тег «${byId('tags', tid).name}» совсем из библиотеки?`, () =>
+            this.undoable('Тег удалён', () => { delTag(tid); if (item) this.tagEditModal(item) }));
+          break }
+        case 'swatch': { stop(); const id = t.closest('.swatches').dataset.colorfor;
+          document.getElementById(id).value = t.dataset.c; this.syncColor(id); break }
+        case 'swatch-custom': stop(); document.getElementById(t.dataset.id).click(); break;
         case 'path-modal': stop(); this.pathModal(t.dataset.kind); break;
         case 'server-connect': { stop(); const k=t.dataset.kind; const inp=document.getElementById('path-'+k);
           Files.connectServer(k, inp?inp.value:''); break }
@@ -1007,6 +1056,10 @@ export const UI = {
     // фильтры и ввод
     document.addEventListener('input', e => {
       const el = e.target;
+      if (el.type === 'color') { this.syncColor(el.id); return }
+      if (el.id === 'newtag-name' || el.id === 'tag-name') {
+        const p = document.getElementById((el.id === 'newtag-name' ? 'newtag-color' : 'tag-color') + '-prev');
+        if (p) p.textContent = el.value || 'новый тег'; return }
       if (el.id === 'omni') { this.search(el.value); return }
       if (el.dataset.filter !== undefined) { this.f[el.dataset.filter] = el.value;
         clearTimeout(this._ft); this._ft = setTimeout(() => { this.render();

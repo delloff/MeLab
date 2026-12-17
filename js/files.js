@@ -204,6 +204,7 @@ export const Files = {
     for (const arr of [DB.tracks, DB.movies, DB.photos, DB.games])
       for (const it of arr) if (it.mode === 'server' && it.path) this.serverPaths.set(it.fid, it.path);
     DB.tracks.forEach(t => { if (t.mode === 'server' && !t.dur) queueDur(t) });
+    this.repairServerCovers();
     this._input = document.createElement('input');
     this._input.type = 'file'; this._input.multiple = true;
     this._input.setAttribute('webkitdirectory', '');
@@ -271,7 +272,7 @@ export const Files = {
       if(!artist){ artist={id:uid('a'),name:al.artist,country:'',genre:al.genre||'',seed:Math.floor(Math.random()*9999),src:'file',root:fid}; DB.artists.push(artist) }
       let album=DB.albums.find(a=>a.root===fid&&a.title.toLowerCase()===al.title.toLowerCase()&&(a.year||0)===(al.year||0));
       if(!album){ album={id:uid('al'),artist:artist.id,title:al.title,year:al.year,genre:al.genre||'',seed:Math.floor(Math.random()*9999),src:'file',root:fid}; DB.albums.push(album); DB.added[album.id]=Date.now() }
-      if(al.cover){ Covers.setRemote(album.id,'/api/cover?path='+encodeURIComponent(al.cover)); Covers.setRemote(artist.id,'/api/cover?path='+encodeURIComponent(al.cover)) }
+      if(al.cover){ const cu='/api/cover?path='+encodeURIComponent(al.cover); album.cover=cu; artist.cover=cu; Covers.setRemote(album.id,cu); Covers.setRemote(artist.id,cu) }
       for(const t of al.tracks||[]){
         const prev=DB.tracks.find(x=>x.root===fid&&x.path===t.path);
         if(prev){ this.serverPaths.set(prev.fid,t.path); prev.album=album.id; prev.artist=artist.id; prev.no=t.no||prev.no; if(!prev.dur) queueDur(prev); continue }
@@ -292,7 +293,7 @@ export const Files = {
       const mv={id:uid('m'),title:m.title,year:0,dur:0,genre:'',seed:Math.floor(Math.random()*9999),resume:0,watched:false,
         src:'file',mode:'server',fid:fid2,root:fid,path:m.path,rel:m.path,
         audio:['Дорожка 1'],subs:m.sub?['Внешние (.srt)','Выкл']:['Выкл'],audioIdx:0,subIdx:0,playable:m.playable};
-      if(m.poster) Covers.setRemote(mv.id,'/api/file?path='+encodeURIComponent(m.poster));
+      if(m.poster){ const pu='/api/file?path='+encodeURIComponent(m.poster); mv.cover=pu; Covers.setRemote(mv.id,pu) }
       if(m.sub){ const sf=fid+'::'+uid('s'); this.serverPaths.set(sf,m.sub); mv.subFid=sf }
       DB.movies.push(mv); DB.added[mv.id]=Date.now();
     }
@@ -316,9 +317,24 @@ export const Files = {
       const fid2=fid+'::'+uid('g'); this.serverPaths.set(fid2,g.exe);
       const gm={id:uid('g'),title:g.title,year:0,genre:'',seed:Math.floor(Math.random()*9999),hours:0,last:0,
         exe:g.exe,src:'file',mode:'server',fid:fid2,root:fid,path:g.exe,rel:g.exe};
-      if(g.cover) Covers.setRemote(gm.id,'/api/file?path='+encodeURIComponent(g.cover));
+      if(g.cover){ const gu='/api/file?path='+encodeURIComponent(g.cover); gm.cover=gu; Covers.setRemote(gm.id,gu) }
       DB.games.push(gm); DB.added[gm.id]=Date.now();
     }
+  },
+  repairServerCovers(){
+    let n = 0;
+    for (const a of DB.albums) {
+      if (a.mode !== 'server' || a.cover) continue;
+      const t = DB.tracks.find(x => x.album === a.id && x.path);
+      if (!t) continue;
+      a.cover = '/api/cover?path=' + encodeURIComponent(t.path);
+      const ar = byId('artists', a.artist);
+      if (ar && !ar.cover) ar.cover = a.cover;
+      n++;
+    }
+    for (const m of DB.movies) if (m.mode === 'server' && !m.cover && m.path) { m.cover = '/api/cover?path=' + encodeURIComponent(m.path); n++ }
+    for (const g of DB.games) if (g.mode === 'server' && !g.cover && g.path) { g.cover = '/api/cover?path=' + encodeURIComponent(g.path); n++ }
+    if (n) { save(); Bus.emit('change') }
   },
   rootOf(fid){ return fid.split('::')[0] },
   ready(fid){ return this.serverPaths.has(fid) || this.readySet.has(fid) || this.memReady.has(this.rootOf(fid)) },
@@ -332,7 +348,7 @@ export const Files = {
     if (this.urls.has(fid)) return this.urls.get(fid);
     const f = await this.file(fid); const u = URL.createObjectURL(f); this.urls.set(fid, u); return u;
   },
-  urlSync(fid){ return this.urls.get(fid) || null },
+  urlSync(fid){ if(this.serverPaths.has(fid)) return '/api/file?path='+encodeURIComponent(this.serverPaths.get(fid)); return this.urls.get(fid) || null },
   async refreshFile(item, f){
     if (f.handle) { this.handles.set(item.fid, f.handle); await hPut(item.fid, f.handle); this.readySet.add(item.fid) }
     else { this.memFiles.set(item.fid, f.file); this._puts.push([item.fid, f.file]) }

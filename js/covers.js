@@ -10,8 +10,8 @@ export const Covers={
   setRemote(id,url){ if(url) this.remote.set(id,url) },
   setCustom(id,blob){const old=this.custom.get(id);if(old)URL.revokeObjectURL(old);this.custom.set(id,URL.createObjectURL(blob));idbPut('covers',id,blob).catch(()=>{})},
   async loadCustom(){try{const all=await idbAll('covers');for(const[k,v]of all)this.custom.set(k,URL.createObjectURL(v))}catch(e){}},
-  src(kind,item){const c=this.custom.get(item.id)||this.remote.get(item.id);if(c)return c;
-    if(kind==='artist'){try{const al=DB&&DB.albums.find(a=>a.artist===item.id);if(al){const ac=this.custom.get(al.id)||this.remote.get(al.id);if(ac)return ac}}catch{}}
+  src(kind,item){const c=this.custom.get(item.id)||this.remote.get(item.id)||item.cover||item.poster;if(c)return c;
+    if(kind==='artist'){try{const al=DB&&DB.albums.find(a=>a.artist===item.id);if(al){const ac=this.custom.get(al.id)||this.remote.get(al.id)||al.cover||al.poster;if(ac)return ac}}catch{}}
     const key=kind+item.id+(item.seed||0);if(!cache.has(key))cache.set(key,this.make(kind,item));return cache.get(key)},
   make(kind,item){
     if(kind==='album')return this.album(item.seed,item.title);

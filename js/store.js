@@ -28,9 +28,18 @@ export const hrs = n => (Math.round((n || 0) * 10) / 10).toLocaleString('ru-RU')
 export const snap = () => JSON.stringify(DB);
 export function restore(s){ try { DB = JSON.parse(s); save(); Bus.emit('change') } catch {} }
 export const byId = (arr, id) => DB[arr].find(x => x.id === id);
-// слияние дублей альбомов/артистов у импортированной музыки (одна папка = один альбом)
+// слияние дублей альбомов/артистов + перенос тегов альбомов на уровень группы (один раз)
 export function normalizeLibrary(){
   let changed = false;
+  if (!DB.tagsMigrated) {
+    for (const ar of DB.artists) {
+      const als = DB.albums.filter(a => a.artist === ar.id);
+      const set = new Set(DB.itemTags[ar.id] || []);
+      for (const a of als) (DB.itemTags[a.id] || []).forEach(t => set.add(t));
+      if (set.size) { DB.itemTags[ar.id] = [...set]; als.forEach(a => delete DB.itemTags[a.id]); changed = true }
+    }
+    DB.tagsMigrated = true; changed = true;
+  }
   const dirOf = a => {
     const t = DB.tracks.find(x => x.album === a.id && x.rel);
     if (!t) return '';
@@ -84,6 +93,19 @@ export const rating = id => DB.ratings[id] || 0;
 export function rate(id, n){ DB.ratings[id] = n; save(); Bus.emit('change') }
 export const tagsOf = id => (DB.itemTags[id] || []).map(t => byId('tags', t)).filter(Boolean);
 export function hasTag(id, tid){ return (DB.itemTags[id] || []).includes(tid) }
+export function albumTags(a){
+  const ar = byId('artists', a.artist);
+  const ids = [...new Set([...(DB.itemTags[ar?.id] || []), ...(DB.itemTags[a.id] || [])])];
+  return ids.map(t => byId('tags', t)).filter(Boolean);
+}
+export function albumHasTag(a, tid){
+  const ar = byId('artists', a.artist);
+  return hasTag(ar?.id, tid) || hasTag(a.id, tid);
+}
+export function trackTagsIds(t){
+  const al = albumOf(t); const ar = al && byId('artists', al.artist);
+  return [...new Set([...(DB.itemTags[ar?.id] || []), ...(DB.itemTags[al?.id] || []), ...(DB.itemTags[t.id] || [])])];
+}
 export function toggleTag(id, tid){ const a = DB.itemTags[id] = DB.itemTags[id] || [];
   const i = a.indexOf(tid); i >= 0 ? a.splice(i, 1) : a.push(tid); save(); Bus.emit('change') }
 export function setTags(id, tids){ DB.itemTags[id] = [...tids]; save(); Bus.emit('change') }
@@ -118,8 +140,7 @@ export function plTracks(p){
   if (p.type === 'manual') return p.trackIds.map(id => byId('tracks', id)).filter(Boolean);
   const r = p.rules || {}; let list = DB.tracks.filter(t => {
     const al = albumOf(t); if (!al) return false;
-    const at = DB.itemTags[al.id] || [], tt = DB.itemTags[t.id] || [];
-    const all = [...at, ...tt];
+    const all = trackTagsIds(t);
     if (r.all?.length && !r.all.every(x => all.includes(x))) return false;
     if (r.any?.length && !r.any.some(x => all.includes(x))) return false;
     if (r.genre && t.genre !== r.genre && al.genre !== r.genre) return false;

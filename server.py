@@ -283,7 +283,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 mime=mimetypes.guess_type(p)[0] or 'image/jpeg'
                 data=open(p,'rb').read()
             else:
-                mime,data=extract_cover(p)
+                pic=find_pic(os.path.dirname(p))
+                if pic:
+                    mime=mimetypes.guess_type(pic)[0] or 'image/jpeg'
+                    data=open(pic,'rb').read()
+                else:
+                    mime,data=extract_cover(p)
                 if not data: return self.send_error(404)
             self.send_response(200); self.send_header('Content-Type',mime)
             self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','max-age=86400')
