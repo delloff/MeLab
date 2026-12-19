@@ -96,7 +96,7 @@ class GenTrack {
 // --- плеер ---
 export const Player = {
   ctx: null, master: null, analyser: null, el: null, elSrc: null,
-  gen: null, score: null, current: null, queue: [], qi: -1,
+  gen: null, score: null, current: null, queue: [], qi: -1, queueSource: null,
   shuffle: false, repeat: 0, playing: false, _vol: .8, _muted: false,
   init(){
     this._vol = DB.settings.vol ?? .8; this._muted = !!DB.settings.muted;
@@ -110,7 +110,7 @@ export const Player = {
       this.master = this.ctx.createGain();
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -16; comp.ratio.value = 5; comp.knee.value = 18;
-      this.analyser = this.ctx.createAnalyser(); this.analyser.fftSize = 256; this.analyser.smoothingTimeConstant = .82;
+      this.analyser = this.ctx.createAnalyser(); this.analyser.fftSize = 1024; this.analyser.smoothingTimeConstant = .35;
       this.master.connect(comp); comp.connect(this.analyser); this.analyser.connect(this.ctx.destination);
       this.elSrc = this.ctx.createMediaElementSource(this.el); this.elSrc.connect(this.master);
       this.applyVol();
@@ -125,7 +125,7 @@ export const Player = {
   async playTrack(t, queue, idx){
     if (!t) return;
     this.ensure(); this.stopGen(); this.stopScore();
-    if (queue) { this.queue = queue; this.qi = idx ?? queue.findIndex(x => x.id === t.id) }
+    if (queue) { this.queue = queue; this.qi = idx ?? queue.findIndex(x => x.id === t.id); this.queueSource = null }
     else if (!this.queue.some(x => x.id === t.id)) { this.queue = [t]; this.qi = 0 }
     else this.qi = this.queue.findIndex(x => x.id === t.id);
     this.current = t; this.playing = true;
@@ -203,22 +203,95 @@ export const Player = {
     this.scoreGain.gain.value = .5; this.scoreGain.connect(this.master);
     this.score.start(this.ctx, this.scoreGain, 0) },
   stopScore(){ if (this.score) { this.score.stop(); this.score = null } },
+  _eqNP: {}, _eqMini: {},
   freq(){ if (!this.analyser) return null; const a = new Uint8Array(this.analyser.frequencyBinCount);
     this.analyser.getByteFrequencyData(a); return a },
-  drawMini(cv){ const x = cv.getContext('2d'), d = this.freq(); x.clearRect(0, 0, cv.width, cv.height);
-    if (!d || !this.playing) return; const n = 16, w = cv.width / n;
-    for (let i = 0; i < n; i++) { const v = d[2 + i * 3] / 255, h = Math.max(2, v * cv.height);
-      const g = x.createLinearGradient(0, cv.height, 0, cv.height - h);
-      g.addColorStop(0, '#8b5cf6'); g.addColorStop(1, '#ff3df2');
-      x.fillStyle = g; x.fillRect(i * w + 1, cv.height - h, w - 2.5, h) } },
-  drawNP(cv){ const x = cv.getContext('2d'), d = this.freq(); x.clearRect(0, 0, cv.width, cv.height);
-    if (!d) return; const n = 56, w = cv.width / n;
-    for (let i = 0; i < n; i++) { const v = this.playing ? d[2 + i * 2] / 255 : .04, h = Math.max(3, v * cv.height * .92);
-      const g = x.createLinearGradient(0, cv.height, 0, cv.height - h);
-      g.addColorStop(0, '#8b5cf6'); g.addColorStop(.6, '#a855f7'); g.addColorStop(1, '#22d3ee');
-      x.fillStyle = g; x.shadowColor = 'rgba(168,85,247,.7)'; x.shadowBlur = 8;
-      const bx = i * w + 1.5, bw = w - 3;
-      x.beginPath(); x.roundRect(bx, cv.height - h, bw, h, 2); x.fill();
-      x.shadowBlur = 0; x.fillStyle = 'rgba(255,61,242,.25)';
-      x.fillRect(bx, cv.height - h - 3, bw, 1.5) } },
+  _spectrum(n){ const d = this.freq(); if (!d || !this.ctx) return new Array(n).fill(0);
+    const sr = this.ctx.sampleRate;
+    const b0 = Math.max(1, Math.floor(45 * 1024 / sr));
+    const b1 = Math.min(d.length - 1, Math.ceil(12000 * 1024 / sr));
+    const t = performance.now() / 1000; const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(b0 * Math.pow(b1 / b0, i / n));
+      const b = Math.max(a + 1, Math.floor(b0 * Math.pow(b1 / b0, (i + 1) / n)));
+      let m = 0; for (let j = a; j < b && j < d.length; j++) if (d[j] > m) m = d[j];
+      let v = m / 255; v = Math.pow(v, .9);
+      v *= 0.8 + 0.4 * Math.abs(Math.sin(t * 3 + i * 2.3));
+      out[i] = Math.min(1, v);
+    } return out },
+  _wstops: [[255,176,32],[255,120,60],[255,90,140],[255,61,242],[168,85,247],[96,165,250],[34,211,238]],
+  _wcolor(t, a = 1){ const s = this._wstops; const p = Math.min(s.length - 1.001, Math.max(0, t * (s.length - 1)));
+    const i = Math.floor(p); const f = p - i;
+    const c = s[i].map((v, k) => Math.round(v + (s[i + 1][k] - v) * f));
+    return `rgba(${c[0]},${c[1]},${c[2]},${a})` },
+  wave(){ if (!this.analyser) return null; const a = new Uint8Array(this.analyser.fftSize);
+    this.analyser.getByteTimeDomainData(a); return a },
+  _eqNP: {}, _eqMini: {},
+  _wstops: [[255,176,32],[255,120,60],[255,90,140],[255,61,242],[168,85,247],[96,165,250],[34,211,238]],
+  _wcolor(t, a = 1){ const s = this._wstops; const p = Math.min(s.length - 1.001, Math.max(0, t * (s.length - 1)));
+    const i = Math.floor(p); const f = p - i;
+    const c = s[i].map((v, k) => Math.round(v + (s[i + 1][k] - v) * f));
+    return `rgba(${c[0]},${c[1]},${c[2]},${a})` },
+  wave(){ if (!this.analyser) return null; const a = new Uint8Array(this.analyser.fftSize);
+    this.analyser.getByteTimeDomainData(a); return a },
+  _cfgWNP: { n: 96, pc: 34, bw: 0, pad: 6, boost: 1, pr: 1, blur: 7 },
+  _cfgWMini: { n: 144, pc: 6, bw: 0, pad: 2, boost: 1.2, pr: 0.6, blur: 4 },
+  _waveInit(st, cv, cfg){
+    const rect = cv.getBoundingClientRect(); if (!rect.width || !rect.height) return null;
+    const dpr = window.devicePixelRatio || 1;
+    if (st.w !== rect.width || st.h !== rect.height || st.cfg !== cfg) {
+      st.w = rect.width; st.h = rect.height; st.cfg = cfg; st.dpr = dpr;
+      cv.width = st.w * dpr; cv.height = st.h * dpr;
+      st.sm = new Array(cfg.n).fill(0); st.tg = new Array(cfg.n).fill(0); st.last = 0;
+      st.wt = Array.from({ length: cfg.n }, (_, i) => 0.55 + 0.75 * Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1));
+      const pr = cfg.pr || 1;
+      st.parts = Array.from({ length: cfg.pc }, () => ({ x: Math.random() * st.w, y: Math.random() * st.h, r: (0.8 + Math.random() * 1.4) * pr, vx: (Math.random() - .5) * .25, vy: (Math.random() - .5) * .25, ratio: Math.random(), ph: Math.random() * 6.283 }));
+    }
+    return st;
+  },
+  _wave(cv, st, cfg){
+    if (!this._waveInit(st, cv, cfg)) return;
+    const x = cv.getContext('2d'); const w = st.w, h = st.h;
+    x.setTransform(st.dpr, 0, 0, st.dpr, 0, 0); x.clearRect(0, 0, w, h);
+    const cy = h / 2; const now = performance.now(); const ts = now / 1000;
+    for (const p of st.parts) {
+      p.x = (p.x + p.vx + w) % w; p.y = (p.y + p.vy + h) % h;
+      const tw = .35 + .35 * Math.abs(Math.sin(ts * 1.4 + p.ph));
+      x.beginPath(); x.arc(p.x, p.y, p.r, 0, 6.283);
+      x.fillStyle = this._wcolor(p.ratio, tw); x.shadowBlur = (cfg.blur || 7) * .85; x.shadowColor = this._wcolor(p.ratio, .8); x.fill();
+    }
+    x.shadowBlur = 0;
+    const lg = x.createLinearGradient(w * .05, 0, w * .95, 0);
+    lg.addColorStop(0, 'rgba(255,170,30,0)'); lg.addColorStop(.12, '#ffd43b');
+    lg.addColorStop(.28, '#ff7b39'); lg.addColorStop(.46, '#ff2e93');
+    lg.addColorStop(.64, '#b833ff'); lg.addColorStop(.84, '#18d4ff');
+    lg.addColorStop(1, 'rgba(24,212,255,0)');
+    x.save();
+    x.strokeStyle = lg; x.lineWidth = Math.max(1, 1.5 * (cfg.pr || 1)); x.shadowBlur = (cfg.blur || 7) * 1.4; x.shadowColor = 'rgba(220,70,255,0.75)';
+    x.beginPath(); x.moveTo(w * .03, cy); x.lineTo(w * .97, cy); x.stroke();
+    x.restore();
+    if (now - st.last > 90) {
+      st.last = now; const td = this.wave();
+      for (let i = 0; i < cfg.n; i++) {
+        if (this.playing && td) {
+          const j = Math.floor(i / cfg.n * (td.length - 1)); let m = 0;
+          for (let k = j; k < j + 6 && k < td.length; k++) m = Math.max(m, Math.abs(td[k] - 128) / 128);
+          st.tg[i] = Math.min(1, Math.pow(m, .8) * st.wt[i] * cfg.boost);
+        } else st.tg[i] = 0;
+      }
+    }
+    const n = cfg.n; const space = w / n;
+    const bw = cfg.bw || Math.max(2, Math.min(4, space * 0.42));
+    for (let i = 0; i < n; i++) {
+      st.sm[i] += (st.tg[i] - st.sm[i]) * 0.12;
+      const bh = Math.max(1.5, st.sm[i] * (cy - cfg.pad));
+      const px = i * space + (space - bw) / 2;
+      x.shadowBlur = cfg.blur || 7; x.shadowColor = this._wcolor(i / (n - 1), .8);
+      x.fillStyle = this._wcolor(i / (n - 1), .45 + .55 * Math.min(1, st.sm[i] * 1.4));
+      x.beginPath(); x.roundRect(px, cy - bh, bw, bh * 2, bw / 2); x.fill();
+    }
+    x.shadowBlur = 0;
+  },
+  drawMini(cv){ this._wave(cv, this._eqMini, this._cfgWMini) },
+  drawNP(cv){ this._wave(cv, this._eqNP, this._cfgWNP) },
 };

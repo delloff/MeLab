@@ -1,6 +1,7 @@
 // MeLab — интерфейс.
 import { DB, save, Bus, esc, fmt, hrs, uid, byId, artistOf, albumOf, rating, rate, tagsOf, hasTag, albumTags, albumHasTag, toggleTag, setTags,
-  addTag, renameTag, mergeTag, delTag, tagCount, createPl, delPl, addToPl, reorderPl, removeFromPl, plTracks,
+  addTag, renameTag, mergeTag, delTag, tagCount, createPl, delPl, addToPl, reorderPl, removeFromPl, plTracks, plName,
+  renameAlbum, renameArtist, patchTrack,
   toggleFav, addGame, updGame, delGame, addMovie, updMovie, delMovie, delAlbum, delPhoto, startSession, stopSession,
   snap, restore } from './store.js';
 import { Covers } from './covers.js';
@@ -32,6 +33,8 @@ const I = {
   back: '<svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
   gamepad: '<svg viewBox="0 0 24 24"><path d="M6 9h4M8 7v4M15 8h.01M18 10h.01M17 5H7a5 5 0 0 0-5 5v4a3 3 0 0 0 5.2 2l1.8-2h6l1.8 2a3 3 0 0 0 5.2-2v-4a5 5 0 0 0-5-5z"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  shuffle: '<svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
 };
 const chip = (t, extra = '') => `<span class="chip" style="color:${t.color};border-color:${t.color}55;background:${t.color}14" data-act="tag-page" data-id="${t.id}" ${extra}>${esc(t.name)}</span>`;
 const rateBadge = id => { const r = rating(id); return r ? `<span class="rate-badge ${r >= 9 ? 'hi' : ''}">★ ${r}</span>` : '' };
@@ -79,10 +82,10 @@ export const UI = {
   artistCard(a, i){
     const n = DB.albums.filter(al => al.artist === a.id).length;
     return `<div class="card artist" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="goto" data-h="#/artist/${a.id}">
-      <div class="card-cover"><img src="${Covers.src('artist', a)}" alt=""></div>
+      <div class="card-cover"><img src="${Covers.src('artist', a)}" alt="" loading="lazy"></div>
       <div class="card-body"><div class="card-title">${esc(a.name)}</div>
       <div class="card-sub">${esc(a.country || a.genre || '')} · ${n} альб.</div>
-      <div class="card-tags" style="justify-content:center">${tagsOf(a.id).slice(0, 3).map(t => chip(t)).join('')}</div></div></div>`;
+      <div class="card-tags">${tagsOf(a.id).slice(0, 3).map(t => chip(t)).join('')}</div></div></div>`;
   },
   movieCard(m, i){
     const pct = m.dur ? Math.min(100, (m.resume || 0) / m.dur * 100) : 0;
@@ -114,7 +117,7 @@ export const UI = {
     const n = plTracks(p).length;
     return `<div class="card pl-card" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="goto" data-h="#/playlist/${p.id}">
       <div class="pl-ico">${p.type === 'smart' ? I.spark : I.list}</div>
-      <div class="card-title">${esc(p.name)}</div>
+      <div class="card-title">${esc(plName(p))}</div>
       <div class="card-sub">${n} треков</div>
       <div style="margin-top:10px"><span class="pl-type ${p.type}">${p.type === 'smart' ? 'умный' : 'ручной'}</span></div>
     </div>`;
@@ -122,14 +125,15 @@ export const UI = {
   trackRow(t, i, opts = {}){
     const cur = Player.current?.id === t.id;
     const al = albumOf(t), ar = al && artistOf(al);
-    return `<div class="trow ${cur ? 'playing' : ''}" data-act="play-track" data-id="${t.id}" data-album="${t.album}"
+    return `<div class="trow ${cur ? 'playing' : ''}" data-act="play-track" data-id="${t.id}" data-album="${t.album}" data-list="${opts.list || ''}" data-idx="${i}"
         ${opts.drag ? `draggable="true" data-drag="${opts.drag}" data-idx="${i}"` : ''}>
-      <span class="t-no">${cur && Player.playing ? '<span class="eq"><i></i><i></i><i></i></span>' : (t.no || i + 1)}</span>
+      <span class="t-no">${cur && Player.playing ? '<span class="eq"><i></i><i></i><i></i></span>' : (opts.seq ? i + 1 : (t.no || i + 1))}</span>
       <input type="checkbox" class="t-check" data-sel="${t.id}" ${this.sel.has(t.id) ? 'checked' : ''}>
       <div class="t-title">${esc(t.title)}<small>${esc(ar?.name || '')}${opts.showAlbum ? ' · ' + esc(al?.title || '') : ''}</small></div>
       <span class="t-fmt">${esc((t.fmt || '').toUpperCase())}</span>
       <span class="t-dur">${t.dur ? fmt(t.dur) : '—:—'}</span>
       <span class="t-acts">
+        <button data-act="edit-track" data-id="${t.id}" title="Изменить информацию">${I.edit}</button>
         <button data-act="play-next" data-id="${t.id}" title="Играть следующим">${I.next}</button>
         <button data-act="queue-add" data-id="${t.id}" title="В очередь">${I.queue}</button>
         <button data-act="track-pl" data-id="${t.id}" title="В плейлист">${I.plus}</button>
@@ -289,7 +293,7 @@ export const UI = {
           <button class="btn primary" data-act="play-album" data-id="${a.id}">${I.play} Слушать альбом</button>
           <button class="btn" data-act="queue-album" data-id="${a.id}">${I.queue} В очередь</button>
           <button class="btn" data-act="album-pl" data-id="${a.id}">${I.plus} В плейлист</button>
-          ${a.src === 'file' ? `<button class="btn danger" data-act="album-del" data-id="${a.id}">${I.trash}</button>` : ''}
+          ${DB.tracks.some(x => x.album === id && Files.canWriteTags(x.fid)) ? `<button class="btn" data-act="album-writetags" data-id="${id}">${I.down} Записать теги в файлы</button>` : ''}
         </div>
       </div>
     </div>
@@ -369,26 +373,24 @@ export const UI = {
     const p = byId('playlists', id); if (!p) return empty('Плейлист не найден');
     const tracks = plTracks(p);
     const total = tracks.reduce((s, t) => s + (t.dur || 0), 0);
-    const r = p.rules;
-    const ruleText = p.type === 'smart' ? `<div class="rules-box"><b>Правила:</b>
-      ${r.all?.length ? 'все теги: ' + r.all.map(x => esc(byId('tags', x)?.name || '?')).join(' + ') + '; ' : ''}
-      ${r.any?.length ? 'любой из: ' + r.any.map(x => esc(byId('tags', x)?.name || '?')).join(', ') + '; ' : ''}
-      ${r.genre ? 'жанр: ' + esc(r.genre) + '; ' : ''}${r.y0 ? 'с ' + r.y0 + ' г.; ' : ''}${r.y1 ? 'по ' + r.y1 + ' г.; ' : ''}
-      ${r.minRating ? 'рейтинг альбома ≥ ' + r.minRating + '; ' : ''}${r.fmt ? 'формат: ' + r.fmt + '; ' : ''}
-      сортировка: ${{ title: 'по названию', year: 'по году', rating: 'по рейтингу', random: 'микс' }[r.sort] || r.sort}; лимит: ${r.limit || '∞'}
-      <br><b>${tracks.length}</b> треков подходит сейчас — список живой.</div>` : '';
+    const r = p.rules || {};
+    const genres = [...new Set(DB.albums.map(a => a.genre).filter(Boolean))];
+    const editor = p.type === 'smart' ? `<div class="rules-editor" data-pl="${p.id}">
+      <div class="tagpick" style="margin:0">${DB.tags.map(t => `<button class="fchip ${(r.tags || []).includes(t.id) ? 'on' : ''}" data-act="rule-tag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div>
+      ${(r.tags || []).some(id => !byId('tags', id)?.group) ? `<div class="p-sub" style="color:var(--amber);margin-top:8px">Теги без группы требуются все сразу. Назначь группы в разделе «Теги».</div>` : ''}
+    </div>` : '';
     return `<span class="back-link" data-act="goto" data-h="#/playlists">${I.back} Плейлисты</span>
-    <div class="page-head"><div><div class="page-title">${esc(p.name)}</div>
+    <div class="page-head"><div><div class="page-title">${esc(plName(p))}</div>
       <div class="page-sub">${tracks.length} треков · ${fmt(total)} · <span class="pl-type ${p.type}">${p.type === 'smart' ? 'умный' : 'ручной'}</span></div></div>
       <div class="h-actions">
         <button class="btn primary" data-act="pl-play" data-id="${p.id}">${I.play} Слушать</button>
+        <button class="btn" data-act="pl-shuffle" data-id="${p.id}" title="Перемешать порядок треков в плейлисте">${I.shuffle} Перемешать</button>
         <button class="btn" data-act="pl-queue" data-id="${p.id}">${I.queue} В очередь</button>
-        ${p.type === 'smart' ? `<button class="btn" data-act="pl-edit-rules" data-id="${p.id}">${I.edit} Правила</button>` : ''}
         <button class="btn danger" data-act="pl-del" data-id="${p.id}">${I.trash}</button>
       </div></div>
-    ${ruleText}${this.bulkBar()}
-    ${tracks.length ? `<div class="tracklist">${tracks.map((t, i) => this.trackRow(t, i, { drag: p.type === 'manual' ? 'pl:' + p.id : (p.type === 'smart' ? '' : ''), pl: p.type === 'manual' ? p.id : '', showAlbum: true })).join('')}</div>`
-      : empty('Пока пусто', p.type === 'smart' ? 'Ослабь правила — или добавь теги альбомам' : 'Добавь треки из альбома или через поиск')}`;
+    ${editor}${this.bulkBar()}
+    ${tracks.length ? `<div class="tracklist">${tracks.map((t, i) => this.trackRow(t, i, { seq: true, list: 'pl:' + p.id, drag: p.type === 'manual' ? 'pl:' + p.id : '', pl: p.type === 'manual' ? p.id : '', showAlbum: true })).join('')}</div>`
+      : empty('Пока пусто', p.type === 'smart' ? 'Ослабь правила выше — список обновится сразу' : 'Добавь треки из альбома или через поиск')}`;
   },
   pTags(){
     return `<div class="page-head"><div><div class="page-title">Теги</div>
@@ -396,7 +398,13 @@ export const UI = {
     <div class="grid tags">${DB.tags.map((t, i) => `<div class="card tag-card" style="animation-delay:${i * 40}ms">
       <div style="display:flex;align-items:center;gap:11px"><span class="tag-dot" style="color:${t.color};background:${t.color}"></span>
         <span class="t-name">${esc(t.name)}</span></div>
-      <div class="t-count">${tagCount(t.id)} объектов с этим тегом</div>
+      <div class="t-count">${tagCount(t.id)} объектов</div>
+      <select class="tagsel" data-taggroup="${t.id}" title="Группа тега: внутри группы ИЛИ, между группами И">
+        <option value="" ${!t.group ? 'selected' : ''}>свой тег · строгое И</option>
+        <option value="genre" ${t.group === 'genre' ? 'selected' : ''}>Жанр</option>
+        <option value="country" ${t.group === 'country' ? 'selected' : ''}>Страна</option>
+        <option value="mood" ${t.group === 'mood' ? 'selected' : ''}>Настроение</option>
+      </select>
       <div class="t-acts">
         <button class="btn sm" data-act="tag-page" data-id="${t.id}">${I.eye} Подборка</button>
         <button class="btn sm" data-act="tag-edit-modal" data-id="${t.id}">${I.edit}</button>
@@ -554,7 +562,6 @@ export const UI = {
           <button class="btn primary" data-act="cine-open" data-id="${m.id}">${I.play} ${m.resume > 60 && !m.watched ? 'Продолжить' : 'Смотреть'}</button>
           <button class="btn" data-act="movie-watched" data-id="${m.id}">${I.check} ${m.watched ? 'Не просмотрен' : 'Просмотрен'}</button>
           <button class="btn" data-act="movie-edit" data-id="${m.id}">${I.edit}</button>
-          <button class="btn danger" data-act="movie-del" data-id="${m.id}">${I.trash}</button>
         </div>
         ${m.fid ? `<div class="d-kv"><span>Файл</span><b>${esc(m.title)}.${m.playable === false ? 'mkv' : 'mp4'}</b></div>
           <button class="btn sm" data-act="copy-path" data-id="${m.id}">${I.copy} Скопировать имя файла для MPC-HC</button>` : ''}
@@ -571,7 +578,6 @@ export const UI = {
           <button class="btn primary" data-act="game-play" data-id="${g.id}">${I.play} Играть (сессия)</button>
           ${g.exe ? `<button class="btn" data-act="copy-exe" data-id="${g.id}">${I.copy} Путь</button>` : ''}
           <button class="btn" data-act="game-edit" data-id="${g.id}">${I.edit}</button>
-          <button class="btn danger" data-act="game-del" data-id="${g.id}">${I.trash}</button>
         </div>
         <div class="p-sub">«Играть» запускает счётчик сессии — время суммируется в карточке. Автозапуск exe появится с Python-мостом; путь можно скопировать и сделать ярлык.</div>`;
     } else return;
@@ -758,55 +764,92 @@ export const UI = {
     push('Игры', DB.games.filter(g => g.title.toLowerCase().includes(q)).slice(0, 4).map(g =>
       `<div class="omni-item" data-act="drawer" data-kind="game" data-id="${g.id}"><img src="${Covers.src('game', g)}"><span>${esc(g.title)}</span><small>игра</small></div>`));
     push('Плейлисты', DB.playlists.filter(p => p.name.toLowerCase().includes(q)).slice(0, 4).map(p =>
-      `<div class="omni-item" data-act="goto" data-h="#/playlist/${p.id}"><span style="width:34px;text-align:center">${I.list}</span><span>${esc(p.name)}</span><small>${p.type === 'smart' ? 'умный' : 'ручной'}</small></div>`));
+      `<div class="omni-item" data-act="goto" data-h="#/playlist/${p.id}"><span style="width:34px;text-align:center">${I.list}</span><span>${esc(plName(p))}</span><small>${p.type === 'smart' ? 'умный' : 'ручной'}</small></div>`));
     push('Теги', DB.tags.filter(t => t.name.toLowerCase().includes(q)).slice(0, 4).map(t =>
       `<div class="omni-item" data-act="tag-page" data-id="${t.id}"><span class="tag-dot" style="color:${t.color};background:${t.color};margin:0 10px"></span><span>${esc(t.name)}</span><small>тег</small></div>`));
     box.innerHTML = groups.join('') || '<div class="omni-group">Ничего не нашлось</div>';
     box.classList.add('open');
   },
   // ---------- модалки ----------
+  editTrack(tid){
+    const t = byId('tracks', tid); if (!t) return;
+    const al = albumOf(t), ar = al && artistOf(al);
+    const canWrite = Files.canWriteTags(t.fid);
+    this.modal(`<h3>Информация о треке</h3>
+      <div class="field"><label>Название</label><input id="ed-title" value="${esc(t.title)}"></div>
+      <div class="field-row">
+        <div class="field"><label>№ трека</label><input id="ed-no" type="number" value="${t.no || ''}"></div>
+        <div class="field"><label>Год</label><input id="ed-year" type="number" value="${t.year || ''}"></div>
+        <div class="field"><label>Жанр</label><input id="ed-genre" value="${esc(t.genre || '')}"></div>
+      </div>
+      <div class="field"><label>Альбом</label><input id="ed-album" value="${esc(al?.title || '')}"></div>
+      <div class="field"><label>Исполнитель</label><input id="ed-artist" value="${esc(ar?.name || '')}"></div>
+      ${canWrite ? `<label class="chk" style="margin-top:8px;display:flex;align-items:center;gap:8px"><input type="checkbox" id="ed-write" checked> Записать теги в файл ${t.fmt.toUpperCase()}</label>
+      <div class="p-sub" style="margin-top:4px;color:var(--muted)">При сохранении обновится и база, и сам файл на диске.</div>` :
+        `<div class="p-sub" style="margin-top:8px;color:var(--amber)">Запись в файл недоступна: ${t.src !== 'file' ? 'это демо-запись, файла на диске нет' : Files.serverPaths.has(t.fid) ? 'серверный режим — запись включится после обновления server.py' : (!t.fmt || !['mp3','flac'].includes(t.fmt)) ? 'формат ' + (t.fmt || '?') + ' не поддерживается' : 'нет хэндла файла — нажми «Синхронизировать» для этой папки в Настройках'}</div>`}
+      <div class="m-acts">
+        <button class="btn ghost" data-act="modal-close">Отмена</button>
+        <button class="btn primary" id="ed-save">Сохранить</button>
+      </div>`);
+    $('#ed-save').onclick = async () => {
+      const newTitle = $('#ed-title').value.trim() || t.title;
+      const newNo = +$('#ed-no').value || 0;
+      const newYear = +$('#ed-year').value || 0;
+      const newGenre = $('#ed-genre').value.trim();
+      const newAlbum = $('#ed-album').value.trim();
+      const newArtist = $('#ed-artist').value.trim();
+      patchTrack(t.id, { title: newTitle, no: newNo, year: newYear, genre: newGenre });
+      if (al && newAlbum && newAlbum !== al.title) renameAlbum(al.id, { title: newAlbum });
+      if (ar && newArtist && newArtist !== ar.name) renameArtist(ar.id, newArtist);
+      if (canWrite && $('#ed-write').checked) {
+        try {
+          const tags = { title: newTitle, no: newNo, year: newYear, genre: newGenre, album: newAlbum, artist: newArtist };
+          await Files.writeTags(t.fid, tags);
+          this.toast('Сохранено в базу и файл', 'ok');
+        } catch (e) { this.toast('В базу сохранено, файл не обновлён: ' + e.message, 'err') }
+      } else {
+        this.toast('Сохранено в базу', 'ok');
+      }
+      this.closeModal();
+    };
+  },
   plModal(pl){
     const isSmart = pl ? pl.type === 'smart' : false;
-    const r = pl?.rules || { all: [], any: [], genre: '', y0: '', y1: '', minRating: '', fmt: '', sort: 'title', limit: 50 };
-    const genres = [...new Set(DB.albums.map(a => a.genre).filter(Boolean))];
+    this._rd = { tags: [...((pl?.rules || {}).tags || [])] };
     this.modal(`<h3>${pl ? 'Правила плейлиста' : 'Новый плейлист'}</h3>
       ${pl ? '' : `<div class="field"><label>Название</label><input id="pl-name" placeholder="Например: Ночной драйв"></div>
-      <div class="field"><label>Тип</label><select id="pl-type"><option value="manual">Ручной — свой порядок треков</option><option value="smart">Умный — по правилам, обновляется сам</option></select></div>`}
+      <div class="field"><label>Тип</label><select id="pl-type"><option value="manual">Ручной — свой порядок треков</option><option value="smart">Умный — по тегам, обновляется сам</option></select></div>`}
       <div id="rules-wrap" class="${pl && !isSmart ? 'hidden' : ''}">
-        <div class="field"><label>Должны быть ВСЕ теги</label><div class="tagpick" id="r-all">${DB.tags.map(t => `<button class="fchip ${r.all.includes(t.id) ? 'on' : ''}" data-rule-tag="all" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>
-        <div class="field"><label>Достаточно ЛЮБОГО из тегов</label><div class="tagpick" id="r-any">${DB.tags.map(t => `<button class="fchip ${r.any.includes(t.id) ? 'on' : ''}" data-rule-tag="any" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>
-        <div class="field-row">
-          <div class="field"><label>Жанр</label><select id="r-genre"><option value="">Любой</option>${genres.map(g => `<option ${r.genre === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></div>
-          <div class="field"><label>Формат</label><select id="r-fmt"><option value="">Любой</option><option value="flac" ${r.fmt === 'flac' ? 'selected' : ''}>FLAC</option><option value="mp3" ${r.fmt === 'mp3' ? 'selected' : ''}>MP3</option></select></div>
-        </div>
-        <div class="field-row">
-          <div class="field"><label>Год от</label><input id="r-y0" type="number" placeholder="2015" value="${r.y0}"></div>
-          <div class="field"><label>Год до</label><input id="r-y1" type="number" placeholder="2026" value="${r.y1}"></div>
-        </div>
-        <div class="field-row">
-          <div class="field"><label>Рейтинг альбома ≥</label><select id="r-min"><option value="">Не важно</option>${[6, 7, 8, 9, 10].map(n => `<option ${+r.minRating === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-          <div class="field"><label>Сортировка</label><select id="r-sort"><option value="title" ${r.sort === 'title' ? 'selected' : ''}>По названию</option><option value="year" ${r.sort === 'year' ? 'selected' : ''}>По году</option><option value="rating" ${r.sort === 'rating' ? 'selected' : ''}>По рейтингу</option><option value="random" ${r.sort === 'random' ? 'selected' : ''}>Микс</option></select></div>
-        </div>
-        <div class="field"><label>Лимит треков</label><input id="r-limit" type="number" value="${r.limit || 50}"></div>
+        <div class="field"><label>Теги</label>
+          <div class="tagpick" id="r-tags">${DB.tags.map(t => `<button class="fchip ${this._rd.tags.includes(t.id) ? 'on' : ''}" data-tid="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>
+        <div class="p-sub" id="pl-preview" style="margin-top:4px"></div>
       </div>
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
       <button class="btn primary" id="pl-save">${pl ? 'Сохранить' : 'Создать'}</button></div>`);
     const wrap = $('#rules-wrap');
-    if (!pl) $('#pl-type').onchange = e => wrap.classList.toggle('hidden', e.target.value !== 'smart');
-    document.querySelectorAll('[data-rule-tag]').forEach(b => b.onclick = () => b.classList.toggle('on'));
+    const upd = () => { const pv = $('#pl-preview'); if (pv) pv.innerHTML = `Сейчас подходит: <b style="color:var(--violet2)">${plTracks({ type: 'smart', rules: { tags: this._rd.tags } }).length}</b> треков`; };
+    document.querySelectorAll('#r-tags [data-tid]').forEach(b => b.onclick = () => {
+      const id = b.dataset.tid; const i = this._rd.tags.indexOf(id);
+      i >= 0 ? this._rd.tags.splice(i, 1) : this._rd.tags.push(id);
+      b.classList.toggle('on', this._rd.tags.includes(id)); upd();
+    });
+    if (!pl) $('#pl-type').onchange = e => { wrap.classList.toggle('hidden', e.target.value !== 'smart'); upd() };
+    upd();
     $('#pl-save').onclick = () => {
-      const rules = {
-        all: [...document.querySelectorAll('#r-all .on')].map(b => b.dataset.id),
-        any: [...document.querySelectorAll('#r-any .on')].map(b => b.dataset.id),
-        genre: $('#r-genre').value, fmt: $('#r-fmt').value,
-        y0: $('#r-y0').value, y1: $('#r-y1').value, minRating: $('#r-min').value,
-        sort: $('#r-sort').value, limit: +$('#r-limit').value || 50,
-      };
-      if (pl) { pl.rules = rules; save(); Bus.emit('change'); this.closeModal(); this.toast('Правила сохранены — плейлист пересобран', 'ok') }
-      else {
-        const name = $('#pl-name').value; const type = $('#pl-type').value;
-        const p = createPl(name, type, rules); this.closeModal();
-        this.toast(`Плейлист «${p.name}» создан`, 'ok');
+      const rules = { tags: [...this._rd.tags] };
+      if (pl) {
+        const target = byId('playlists', pl.id) || pl;
+        target.rules = rules; save();
+        this.closeModal(); Bus.emit('change'); this.render();
+        if (Player.queueSource === target.id) {
+          const list = plTracks(target);
+          Player.queue = list; Player.qi = Math.max(0, list.findIndex(x => x.id === Player.current?.id));
+          Bus.emit('queue'); Bus.emit('track');
+        }
+        this.toast(`Правила сохранены — ${plTracks(byId('playlists', target.id)).length} треков`, 'ok');
+      } else {
+        const p = createPl($('#pl-name').value, $('#pl-type').value, rules);
+        this.closeModal(); this.toast(`Плейлист «${plName(p)}» создан`, 'ok');
         location.hash = '#/playlist/' + p.id;
       }
     };
@@ -878,15 +921,22 @@ export const UI = {
     this.modal(`<h3>${t ? 'Тег' : 'Новый тег'}</h3>
       <div class="field"><label>Название</label><input id="tag-name" value="${t ? esc(t.name) : ''}" placeholder="ночь, драйв, дорога…"></div>
       ${this.colorField('tag-color', t ? t.color : '#a855f7', t ? t.name : 'новый тег')}
+      <div class="field"><label>Группа (внутри группы — ИЛИ, между группами — И)</label>
+        <select id="tag-group">
+          <option value="" ${!t?.group ? 'selected' : ''}>Свой тег (строгое И)</option>
+          <option value="genre" ${t?.group === 'genre' ? 'selected' : ''}>Жанр</option>
+          <option value="country" ${t?.group === 'country' ? 'selected' : ''}>Страна</option>
+          <option value="mood" ${t?.group === 'mood' ? 'selected' : ''}>Настроение</option>
+        </select></div>
       ${t ? `<div class="field"><label>Объединить с… (все объекты перейдут)</label><select id="tag-merge"><option value="">— не объединять —</option>${DB.tags.filter(x => x.id !== t.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
       <button class="btn primary" id="tag-save">Сохранить</button></div>`);
     $('#tag-save').onclick = () => {
-      const n = $('#tag-name').value, c = $('#tag-color').value;
-      if (t) { renameTag(t.id, n, c);
+      const n = $('#tag-name').value, c = $('#tag-color').value, g = $('#tag-group').value;
+      if (t) { renameTag(t.id, n, c, g);
         const m = $('#tag-merge').value; if (m) mergeTag(t.id, m);
         this.toast('Тег обновлён', 'ok');
-      } else { if (!n.trim()) return; addTag(n, c); this.toast('Тег создан', 'ok') }
+      } else { if (!n.trim()) return; addTag(n, c, g); this.toast('Тег создан', 'ok') }
       this.closeModal();
     };
   },
@@ -924,6 +974,10 @@ export const UI = {
   },
   // ---------- глобальные события ----------
   bindGlobal(){
+    document.addEventListener('error', e => {
+      const el = e.target;
+      if (el && el.tagName === 'IMG' && !el.dataset.fb) { el.dataset.fb = 1; el.src = Covers.album(7, 'MeLab') }
+    }, true);
     document.addEventListener('click', e => {
       const t = e.target.closest('[data-act]');
       // чекбоксы выбора не должны запускать трек
@@ -934,7 +988,11 @@ export const UI = {
       switch (act) {
         case 'nav': case 'goto': stop(); location.hash = t.dataset.h; this.closeDrawer(); break;
         case 'tag-page': stop(); location.hash = '#/tag/' + id; this.closeDrawer(); break;
+        case 'edit-track': { stop(); this.editTrack(id); break }
         case 'play-track': { stop(); const tr = byId('tracks', id); if (!tr) break;
+          const lp = t.dataset.list || '';
+          if (lp.startsWith('pl:')) { const pl = byId('playlists', lp.slice(3)); const list = plTracks(pl);
+            Player.shuffle = false; Player.playList(list, Math.max(0, list.findIndex(x => x.id === id))); Player.queueSource = pl.id; this.updatePlayer(); break }
           const alb = t.dataset.album; const list = alb ? DB.tracks.filter(x => x.album === alb).sort((a, b) => (a.no || 0) - (b.no || 0)) : DB.tracks;
           Player.playList(list, Math.max(0, list.findIndex(x => x.id === id))); break }
         case 'omni-play': { stop(); const tr = byId('tracks', id); if (tr) Player.playTrack(tr); $('#omni-results').classList.remove('open'); $('#omni').value = ''; break }
@@ -966,13 +1024,46 @@ export const UI = {
         case 'modal-close': stop(); this.closeModal(); break;
         case 'pl-create': stop(); this.plModal(); break;
         case 'pl-edit-rules': stop(); this.plModal(byId('playlists', id)); break;
-        case 'pl-play': { stop(); const p = byId('playlists', id); Player.playList(plTracks(p), 0); break }
+        case 'rule-tag': { stop(); const wrap = t.closest('[data-pl]'); const p = byId('playlists', wrap.dataset.pl);
+          p.rules = p.rules || {}; const a = p.rules.tags = p.rules.tags || [];
+          const i = a.indexOf(id); i >= 0 ? a.splice(i, 1) : a.push(id);
+          save(); Bus.emit('change'); break }
+        case 'pl-shuffle': { stop(); const p = byId('playlists', id);
+          if (!plTracks(p).length) { this.toast('Плейлист пуст — нечего перемешивать', 'info'); break }
+          if (p.type === 'manual') {
+            this.undoable('Порядок треков перемешан', () => {
+              for (let i = p.trackIds.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [p.trackIds[i], p.trackIds[j]] = [p.trackIds[j], p.trackIds[i]] }
+              save(); Bus.emit('change');
+            });
+          } else {
+            p.mixSeed = Math.floor(Math.random() * 1e9);
+            save(); Bus.emit('change');
+            this.toast('Порядок умного плейлиста перемешан', 'ok');
+          }
+          const list = plTracks(p);
+          if (Player.queueSource === id) {
+            Player.queue = list; Player.qi = Math.max(0, list.findIndex(t => t.id === Player.current?.id));
+            Player.shuffle = false; Bus.emit('queue'); Bus.emit('track');
+          }
+          break }
+        case 'pl-play': { stop(); const p = byId('playlists', id); Player.shuffle = false; Player.playList(plTracks(p), 0); Player.queueSource = id; this.updatePlayer(); break }
         case 'pl-queue': stop(); plTracks(byId('playlists', id)).forEach(x => Player.addQueue(x.id)); this.toast('Плейлист в очереди', 'ok'); break;
-        case 'pl-del': stop(); this.confirm(`Удалить плейлист «${byId('playlists', id).name}»?`, () =>
+        case 'pl-del': stop(); this.confirm(`Удалить плейлист «${plName(byId('playlists', id))}»?`, () =>
           this.undoable('Плейлист удалён', () => delPl(id))); break;
         case 'pl-remove': stop(); removeFromPl(t.dataset.pl, +t.dataset.idx); break;
         case 'track-pl': stop(); this.plPickModal([id]); break;
         case 'album-pl': stop(); this.plPickModal(DB.tracks.filter(x => x.album === id).map(x => x.id)); break;
+        case 'album-writetags': { stop(); const list = DB.tracks.filter(x => x.album === id && Files.canWriteTags(x.fid));
+          if (!list.length) { this.toast('Нет треков для записи', 'info'); break }
+          this.toast(`Записываю теги в ${list.length} файлов…`, 'info');
+          (async () => { let ok = 0, err = 0;
+            for (const tr of list) {
+              const al = albumOf(tr), ar = al && artistOf(al);
+              try { await Files.writeTags(tr.fid, { title: tr.title, no: tr.no, year: tr.year, genre: tr.genre, album: al?.title, artist: ar?.name }); ok++ }
+              catch { err++ }
+            }
+            this.toast(`Готово: ${ok} записано` + (err ? `, ${err} с ошибками` : ''), ok ? 'ok' : 'err');
+          })(); break }
         case 'album-del': stop(); this.confirm('Удалить альбом из библиотеки? (файлы на диске не трогаются)', () =>
           this.undoable('Альбом удалён', () => delAlbum(id))); break;
         case 'bulk-clear': stop(); this.sel.clear(); this.render(); break;
@@ -984,7 +1075,7 @@ export const UI = {
         case 'tag-del': stop(); this.confirm(`Удалить тег «${byId('tags', id).name}»?`, () =>
           this.undoable('Тег удалён', () => delTag(id))); break;
         case 'tag-smart': stop(); { const p = createPl(byId('tags', id).name + ' — микс', 'smart',
-          { all: [id], any: [], genre: '', y0: '', y1: '', minRating: '', fmt: '', sort: 'random', limit: 50 });
+          { tags: [id], genre: '', y0: '', y1: '', minRating: '', fmt: '', sort: 'random' });
           location.hash = '#/playlist/' + p.id; break }
         case 'game-play': stop(); if (DB.session) { this.toast('Сначала заверши текущую сессию', 'info'); break }
           startSession(id); this.closeDrawer(); this.toast('Сессия началась — время пошло', 'ok'); break;
@@ -1074,6 +1165,11 @@ export const UI = {
     });
     document.addEventListener('change', e => {
       const el = e.target;
+      if (el.dataset.taggroup) { const t = byId('tags', el.dataset.taggroup); if (t) { t.group = el.value; save(); Bus.emit('change') } return }
+      if (el.dataset.rule !== undefined) {
+        const wrap = el.closest('[data-pl]'); const p = byId('playlists', wrap.dataset.pl);
+        p.rules = p.rules || {}; p.rules[el.dataset.rule] = el.value;
+        save(); Bus.emit('change'); return }
       if (el.dataset.sel) { el.checked ? this.sel.add(el.dataset.sel) : this.sel.delete(el.dataset.sel);
         const v = $('#view'); const sc = v.scrollTop; this.render(); v.scrollTop = sc; return }
       if (el.dataset.filter !== undefined) { this.f[el.dataset.filter] = el.value; this.render(); return }

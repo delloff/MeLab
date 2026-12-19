@@ -43,10 +43,10 @@ export function buildSeed() {
     });
   }
   const tags = [
-    { id: 'tg1', name: 'Indie rock', color: '#a855f7' },
-    { id: 'tg2', name: 'Indie pop',  color: '#ff3df2' },
-    { id: 'tg3', name: 'US',        color: '#22d3ee' },
-    { id: 'tg4', name: 'UK',        color: '#ffb020' },
+    { id: 'tg1', name: 'Indie rock', color: '#a855f7', group: 'genre' },
+    { id: 'tg2', name: 'Indie pop',  color: '#ff3df2', group: 'genre' },
+    { id: 'tg3', name: 'US',        color: '#22d3ee', group: 'country' },
+    { id: 'tg4', name: 'UK',        color: '#ffb020', group: 'country' },
   ];
   const itemTags = {
     al1:['tg1','tg4'], al2:['tg1','tg4'], al3:['tg2','tg4'], al4:['tg2','tg4'],

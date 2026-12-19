@@ -31,6 +31,20 @@ export const byId = (arr, id) => DB[arr].find(x => x.id === id);
 // слияние дублей альбомов/артистов + перенос тегов альбомов на уровень группы (один раз)
 export function normalizeLibrary(){
   let changed = false;
+  for (const p of DB.playlists) {
+    const r = p.rules; if (!r) continue;
+    if (r.all || r.any) { r.tags = [...new Set([...(r.tags || []), ...(r.all || []), ...(r.any || [])])]; delete r.all; delete r.any; changed = true }
+  }
+  if (!DB.tagsGroups) {
+    const CO = ['US','UK','USA','GB','DE','FR','JP','RU','BY','UA','CA','AU','SE','NO','FI','IT','ES','NL','PL','PT','BR','MX','KR','CN','IN','IE','NZ','DK','BE','CH','AT','CZ','GR','TR'];
+    const GE = ['Indie rock','Indie pop','Rock','Pop','Dream pop','Synth pop','Ambient','Jazz','Electronic','Hip-hop','Metal','Folk','Punk','Blues','Soul','Funk','House','Techno','Classical','Reggae','Alternative','Indie','Shoegaze','Post-punk','Britpop','Lo-fi','Grunge','Emo','Post-rock','Synthwave','Chillwave','Trip-hop','Downtempo','Disco','Ska','Gothic','Industrial','Noise','Psychedelic','Garage','Surf','Country','R&B','Dance','EDM'];
+    for (const t of DB.tags) if (!t.group) {
+      const n = t.name.trim();
+      if (CO.includes(n.toUpperCase())) t.group = 'country';
+      else if (GE.some(g => g.toLowerCase() === n.toLowerCase())) t.group = 'genre';
+    }
+    DB.tagsGroups = true; changed = true;
+  }
   if (!DB.tagsMigrated) {
     for (const ar of DB.artists) {
       const als = DB.albums.filter(a => a.artist === ar.id);
@@ -109,25 +123,43 @@ export function trackTagsIds(t){
 export function toggleTag(id, tid){ const a = DB.itemTags[id] = DB.itemTags[id] || [];
   const i = a.indexOf(tid); i >= 0 ? a.splice(i, 1) : a.push(tid); save(); Bus.emit('change') }
 export function setTags(id, tids){ DB.itemTags[id] = [...tids]; save(); Bus.emit('change') }
-export function addTag(name, color){ const t = { id: uid('tg'), name: name.trim(), color: color || '#a855f7' };
+export function addTag(name, color, group){ const t = { id: uid('tg'), name: name.trim(), color: color || '#a855f7', group: group || '' };
   DB.tags.push(t); save(); Bus.emit('change'); return t }
-export function renameTag(tid, name, color){ const t = byId('tags', tid); if (!t) return;
-  t.name = name.trim() || t.name; if (color) t.color = color; save(); Bus.emit('change') }
+
+export function renameAlbum(id, patch){
+  const a = byId('albums', id); if (!a) return;
+  if (patch.title !== undefined) a.title = patch.title;
+  if (patch.year !== undefined) a.year = +patch.year || 0;
+  if (patch.genre !== undefined) a.genre = patch.genre;
+  save(); Bus.emit('change');
+}
+export function renameArtist(id, name){
+  const a = byId('artists', id); if (!a) return;
+  a.name = name.trim() || a.name; save(); Bus.emit('change');
+}
+export function patchTrack(id, patch){
+  const t = byId('tracks', id); if (!t) return;
+  if (patch.title !== undefined) t.title = patch.title;
+  if (patch.no !== undefined) t.no = +patch.no || 0;
+  if (patch.year !== undefined) t.year = +patch.year || 0;
+  if (patch.genre !== undefined) t.genre = patch.genre;
+  save(); Bus.emit('change');
+}
+export function renameTag(tid, name, color, group){ const t = byId('tags', tid); if (!t) return;
+  t.name = name.trim() || t.name; if (color) t.color = color; if (group !== undefined) t.group = group; save(); Bus.emit('change') }
 export function mergeTag(src, dst){ if (src === dst) return;
   for (const id in DB.itemTags) { const a = DB.itemTags[id];
     if (a.includes(src)) { DB.itemTags[id] = [...new Set(a.map(x => x === src ? dst : x))] } }
-  DB.playlists.forEach(p => { if (p.rules) { p.rules.all = (p.rules.all || []).map(x => x === src ? dst : x);
-    p.rules.any = (p.rules.any || []).map(x => x === src ? dst : x) } });
+  DB.playlists.forEach(p => { if (p.rules) { p.rules.tags = [...new Set((p.rules.tags || []).map(x => x === src ? dst : x))] } });
   DB.tags = DB.tags.filter(t => t.id !== src); save(); Bus.emit('change') }
 export function delTag(tid){ DB.tags = DB.tags.filter(t => t.id !== tid);
   for (const id in DB.itemTags) DB.itemTags[id] = DB.itemTags[id].filter(x => x !== tid);
-  DB.playlists.forEach(p => { if (p.rules) { p.rules.all = (p.rules.all || []).filter(x => x !== tid);
-    p.rules.any = (p.rules.any || []).filter(x => x !== tid) } });
+  DB.playlists.forEach(p => { if (p.rules) { p.rules.tags = (p.rules.tags || []).filter(x => x !== tid) } });
   save(); Bus.emit('change') }
 export function tagCount(tid){ let n = 0; for (const id in DB.itemTags) if (DB.itemTags[id].includes(tid)) n++; return n }
 // --- плейлисты ---
 export function createPl(name, type, rules){ const p = { id: uid('pl'), name: name.trim() || 'Новый плейлист',
-  type, seed: Math.floor(Math.random() * 999), trackIds: [], rules: type === 'smart' ? (rules || { all: [], any: [], genre: '', y0: '', y1: '', minRating: '', fmt: '', sort: 'title', limit: 50 }) : undefined };
+  type, seed: Math.floor(Math.random() * 999), trackIds: [], rules: type === 'smart' ? (rules || { tags: [] }) : undefined };
   DB.playlists.push(p); save(); Bus.emit('change'); return p }
 export function delPl(id){ DB.playlists = DB.playlists.filter(p => p.id !== id); save(); Bus.emit('change') }
 export function addToPl(id, tids){ const p = byId('playlists', id); if (!p || p.type !== 'manual') return;
@@ -136,25 +168,34 @@ export function reorderPl(id, from, to){ const p = byId('playlists', id); if (!p
   const [m] = p.trackIds.splice(from, 1); p.trackIds.splice(to, 0, m); save(); Bus.emit('change') }
 export function removeFromPl(id, idx){ const p = byId('playlists', id); if (!p) return;
   p.trackIds.splice(idx, 1); save(); Bus.emit('change') }
+function rndHash(s){ let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) } return h >>> 0 }
 export function plTracks(p){
   if (p.type === 'manual') return p.trackIds.map(id => byId('tracks', id)).filter(Boolean);
-  const r = p.rules || {}; let list = DB.tracks.filter(t => {
-    const al = albumOf(t); if (!al) return false;
+  const tags = (p.rules || {}).tags || [];
+  const facets = new Map();
+  for (const id of tags) { const g = byId('tags', id)?.group || ''; const key = g || ('tag:' + id);
+    if (!facets.has(key)) facets.set(key, []); facets.get(key).push(id) }
+  const list = DB.tracks.filter(t => {
     const all = trackTagsIds(t);
-    if (r.all?.length && !r.all.every(x => all.includes(x))) return false;
-    if (r.any?.length && !r.any.some(x => all.includes(x))) return false;
-    if (r.genre && t.genre !== r.genre && al.genre !== r.genre) return false;
-    if (r.y0 && t.year < +r.y0) return false;
-    if (r.y1 && t.year > +r.y1) return false;
-    if (r.minRating && rating(al.id) < +r.minRating) return false;
-    if (r.fmt && t.fmt !== r.fmt) return false;
+    for (const ids of facets.values()) if (!ids.some(x => all.includes(x))) return false;
     return true;
   });
-  const s = r.sort || 'title';
-  list.sort((a, b) => s === 'year' ? b.year - a.year : s === 'rating' ? rating(b.album) - rating(a.album)
-    : s === 'random' ? (a.seed % 97) - (b.seed % 97) : a.title.localeCompare(b.title, 'ru'));
-  if (r.limit) list = list.slice(0, +r.limit);
+  list.sort((a, b) => {
+    if (p.mixSeed) return rndHash(a.id + ':' + p.mixSeed) - rndHash(b.id + ':' + p.mixSeed);
+    const aa = albumOf(a), bb = albumOf(b);
+    const an = artistOf(aa)?.name || '', bn = artistOf(bb)?.name || '';
+    return an.localeCompare(bn, 'ru') || (aa?.year || 0) - (bb?.year || 0) || (a.no || 0) - (b.no || 0);
+  });
   return list;
+}
+export function plName(p){
+  if (p.type !== 'smart') return p.name;
+  const r = p.rules || {};
+  const facets = new Map();
+  for (const id of (r.tags || [])) { const t = byId('tags', id); if (!t) continue;
+    const key = t.group || ('tag:' + id); if (!facets.has(key)) facets.set(key, []); facets.get(key).push(t.name) }
+  const parts = [...facets.values()].map(ns => ns.join(' / '));
+  return parts.join(' + ') || 'Умный плейлист';
 }
 export const incPlay = tid => { DB.plays[tid] = (DB.plays[tid] || 0) + 1; save() };
 export const toggleFav = tid => { DB.favs[tid] ? delete DB.favs[tid] : DB.favs[tid] = 1; save(); Bus.emit('change') };

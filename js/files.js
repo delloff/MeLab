@@ -1,6 +1,7 @@
 // MeLab — импорт и живая синхронизация папок. Новое добавляется, старое сохраняется.
 import { DB, save, uid, Bus, byId } from './store.js';
 import { Covers } from './covers.js';
+import { ID3 } from './id3.js';
 
 const AUDIO_EXT = ['mp3', 'flac', 'm4a', 'ogg', 'wav', 'opus'];
 const VIDEO_EXT = ['mp4', 'webm', 'm4v', 'mkv', 'avi', 'mov'];
@@ -262,6 +263,7 @@ export const Files = {
     if(kind==='movies') this.ingestMovies(data,fid);
     if(kind==='photos') this.ingestPhotos(data,fid);
     if(kind==='games') this.ingestGames(data,fid);
+    this.pruneMissing(fid,kind,data);
     save();
     Bus.emit('toast',{msg:'Готово: +'+(DB.tracks.length-bT)+' треков, +'+(DB.albums.length-bA)+' альбомов',type:'ok'});
     Bus.emit('change');
@@ -321,6 +323,27 @@ export const Files = {
       DB.games.push(gm); DB.added[gm.id]=Date.now();
     }
   },
+  pruneMissing(fid, kind, data){
+    const set = new Set();
+    if (kind === 'music') (data.albums || []).forEach(a => (a.tracks || []).forEach(t => set.add(t.path)));
+    if (kind === 'movies') (data.movies || []).forEach(m => set.add(m.path));
+    if (kind === 'photos') (data.photoAlbums || []).forEach(p => (p.photos || []).forEach(ph => set.add(ph.path)));
+    if (kind === 'games') (data.games || []).forEach(g => set.add(g.exe));
+    const gone = x => x.root === fid && x.mode === 'server' && x.path && !set.has(x.path);
+    if (kind === 'music') {
+      const ids = new Set(DB.tracks.filter(gone).map(t => t.id));
+      DB.tracks = DB.tracks.filter(t => !ids.has(t.id));
+      DB.albums = DB.albums.filter(a => a.root !== fid || DB.tracks.some(t => t.album === a.id));
+      DB.artists = DB.artists.filter(ar => DB.albums.some(a => a.artist === ar.id));
+      DB.playlists.forEach(p => { if (p.trackIds) p.trackIds = p.trackIds.filter(id => !ids.has(id)) });
+    }
+    if (kind === 'movies') DB.movies = DB.movies.filter(m => !gone(m));
+    if (kind === 'photos') {
+      DB.photos = DB.photos.filter(p => !gone(p));
+      DB.photoAlbums = DB.photoAlbums.filter(pa => pa.root !== fid || DB.photos.some(p => p.album === pa.id));
+    }
+    if (kind === 'games') DB.games = DB.games.filter(g => !gone(g));
+  },
   repairServerCovers(){
     let n = 0;
     for (const a of DB.albums) {
@@ -347,6 +370,30 @@ export const Files = {
     if (this.serverPaths.has(fid)) return '/api/file?path='+encodeURIComponent(this.serverPaths.get(fid));
     if (this.urls.has(fid)) return this.urls.get(fid);
     const f = await this.file(fid); const u = URL.createObjectURL(f); this.urls.set(fid, u); return u;
+  },
+  canWriteTags(fid){
+    const t = DB.tracks.find(x => x.fid === fid);
+    if (!t || t.src !== 'file') return false;
+    if (t.fmt !== 'mp3' && t.fmt !== 'flac') return false;
+    if (this.serverPaths.has(fid)) return true;
+    return this.handles.has(fid);
+  },
+  async writeTags(fid, tags){
+    const t = DB.tracks.find(x => x.fid === fid);
+    if (!t) throw new Error('Трек не найден');
+    if (!this.canWriteTags(fid)) throw new Error('Запись тегов недоступна для этого трека');
+    if (this.serverPaths.has(fid)) {
+      const res = await fetch('/api/writetags', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: this.serverPaths.get(fid), tags, fmt: t.fmt }) });
+      if (!res.ok) { let msg = 'Сервер не смог записать теги'; try { msg = (await res.json()).error || msg } catch {} throw new Error(msg) }
+      if (this.urls.has(fid)) { URL.revokeObjectURL(this.urls.get(fid)); this.urls.delete(fid) }
+      return null;
+    }
+    const handle = this.handles.get(fid);
+    const file = await handle.getFile();
+    const blob = await ID3.write(file, handle, tags, t.fmt);
+    if (this.urls.has(fid)) { URL.revokeObjectURL(this.urls.get(fid)); this.urls.delete(fid) }
+    return blob;
   },
   urlSync(fid){ if(this.serverPaths.has(fid)) return '/api/file?path='+encodeURIComponent(this.serverPaths.get(fid)); return this.urls.get(fid) || null },
   async refreshFile(item, f){

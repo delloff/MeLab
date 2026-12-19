@@ -1,5 +1,6 @@
 # MeLab — локальный сервер: сканирует папки по пути, читает теги, стримит файлы.
 import http.server, socketserver, json, os, re, threading, webbrowser, sys, mimetypes
+import tagwrite
 from urllib.parse import urlparse, parse_qs, unquote
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -264,6 +265,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if p and os.path.isdir(p) and not any(norm(r['path'])==norm(p) for r in roots):
                     roots.append({'path':p,'kind':body.get('kind','music')})
             save_roots(roots); return self._json(roots)
+        if u.path=='/api/writetags':
+            ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
+            p=body.get('path',''); fmt=body.get('fmt',''); tags=body.get('tags') or {}
+            if not p or not os.path.isfile(p) or not allowed(p):
+                return self._json({'error':'Путь не найден или не разрешён: '+str(p)},403)
+            if fmt not in ('mp3','flac'):
+                return self._json({'error':'Формат не поддерживается: '+str(fmt)},400)
+            try:
+                tagwrite.write_tags(p, tags, fmt)
+                return self._json({'ok':True,'path':p})
+            except Exception as e:
+                return self._json({'error':str(e)},500)
         self._json({'error':'bad'},400)
     def do_GET(self):
         u=urlparse(self.path); q=parse_qs(u.query)
