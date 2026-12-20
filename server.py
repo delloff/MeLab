@@ -362,6 +362,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             p=body.get('path','')
             if not p or not os.path.isfile(p) or not allowed(p):
                 return self._json({'error':'Файл не найден или не разрешён: '+str(p)},403)
+            if body.get('game'):
+                try:
+                    subprocess.Popen([p], cwd=os.path.dirname(p))
+                    return self._json({'ok':True,'player':'game'})
+                except Exception as e:
+                    return self._json({'error':str(e)},500)
             exe=body.get('exe') or find_player()
             try:
                 if exe and os.path.isfile(exe):

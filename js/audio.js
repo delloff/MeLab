@@ -236,14 +236,6 @@ export const Player = {
     return `rgba(${c[0]},${c[1]},${c[2]},${a})` },
   wave(){ if (!this.analyser) return null; const a = new Uint8Array(this.analyser.fftSize);
     this.analyser.getByteTimeDomainData(a); return a },
-  _eqNP: {}, _eqMini: {},
-  _wstops: [[255,176,32],[255,120,60],[255,90,140],[255,61,242],[168,85,247],[96,165,250],[34,211,238]],
-  _wcolor(t, a = 1){ const s = this._wstops; const p = Math.min(s.length - 1.001, Math.max(0, t * (s.length - 1)));
-    const i = Math.floor(p); const f = p - i;
-    const c = s[i].map((v, k) => Math.round(v + (s[i + 1][k] - v) * f));
-    return `rgba(${c[0]},${c[1]},${c[2]},${a})` },
-  wave(){ if (!this.analyser) return null; const a = new Uint8Array(this.analyser.fftSize);
-    this.analyser.getByteTimeDomainData(a); return a },
   _cfgWNP: { n: 96, pc: 34, bw: 0, pad: 6, boost: 1, pr: 1, blur: 7 },
   _cfgWMini: { n: 144, pc: 6, bw: 0, pad: 2, boost: 1.2, pr: 0.6, blur: 4 },
   _waveInit(st, cv, cfg){
