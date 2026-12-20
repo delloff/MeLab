@@ -35,6 +35,7 @@ const I = {
   gamepad: '<svg viewBox="0 0 24 24"><path d="M6 9h4M8 7v4M15 8h.01M18 10h.01M17 5H7a5 5 0 0 0-5 5v4a3 3 0 0 0 5.2 2l1.8-2h6l1.8 2a3 3 0 0 0 5.2-2v-4a5 5 0 0 0-5-5z"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   shuffle: '<svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
+  yt: '<svg viewBox="0 0 28 20"><path fill="#ff0000" stroke="none" d="M27.4 3.1a3.5 3.5 0 0 0-2.5-2.5C22.7 0 14 0 14 0S5.3 0 3.1.6A3.5 3.5 0 0 0 .6 3.1C0 5.3 0 10 0 10s0 4.7.6 6.9a3.5 3.5 0 0 0 2.5 2.5C5.3 20 14 20 14 20s8.7 0 10.9-.6a3.5 3.5 0 0 0 2.5-2.5C28 14.7 28 10 28 10s0-4.7-.6-6.9z"/><path fill="#ffffff" stroke="none" d="M11.2 14.3 18.6 10l-7.4-4.3v8.6z"/></svg>',
 };
 const chip = (t, extra = '') => `<span class="chip" style="color:${t.color};border-color:${t.color}55;background:${t.color}14" data-act="tag-page" data-id="${t.id}" ${extra}>${esc(t.name)}</span>`;
 const rateBadge = id => { const r = rating(id); return r ? `<span class="rate-badge ${r >= 9 ? 'hi' : ''}">★ ${r}</span>` : '' };
@@ -60,6 +61,7 @@ export const UI = {
   go(h){
     this.route = h.replace(/^#/, '') || '/';
     this.sel.clear();
+    this.closeVideo();
     document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on',
       a.dataset.nav === this.route || (a.dataset.nav !== '/' && this.route.startsWith(a.dataset.nav))));
     $('#omni-results').classList.remove('open');
@@ -130,6 +132,7 @@ export const UI = {
       <span class="t-no">${cur && Player.playing ? '<span class="eq"><i></i><i></i><i></i></span>' : (opts.seq ? i + 1 : (t.no || i + 1))}</span>
       <input type="checkbox" class="t-check" data-sel="${t.id}" ${this.sel.has(t.id) ? 'checked' : ''}>
       <div class="t-title">${esc(t.title)}<small>${esc(ar?.name || '')}${opts.showAlbum ? ' · ' + esc(al?.title || '') : ''}</small></div>
+      <span class="t-rate" title="Моя оценка трека (клик по своей оценке — сброс)"><span class="t-video-slot">${t.video ? `<button class="t-video" data-act="track-video" data-id="${t.id}" title="Смотреть клип">${I.yt}</button>` : ''}</span>${Array.from({ length: 10 }, (_, k) => { const r = rating(t.id); return `<button class="${k < r ? 'lit' : ''}" data-act="rate" data-id="${t.id}" data-n="${k + 1}"></button>` }).join('')}<b>${rating(t.id) || ''}</b></span>
       <span class="t-fmt">${esc((t.fmt || '').toUpperCase())}</span>
       <span class="t-dur">${t.dur ? fmt(t.dur) : '—:—'}</span>
       <span class="t-acts">
@@ -153,6 +156,21 @@ export const UI = {
     return `<div class="rating-row"><span class="lbl">МОЯ ОЦЕНКА</span><span class="rate-seg">
       ${Array.from({ length: 10 }, (_, i) => `<button class="${i < r ? 'lit' : ''}" data-act="rate" data-id="${id}" data-n="${i + 1}" title="${i + 1}"></button>`).join('')}
     </span><span class="rate-num">${r || '—'}/10</span></div>`;
+  },
+  albumRateRow(a){
+    const r = rating(a.id);
+    const trs = DB.tracks.filter(t => t.album === a.id);
+    const rated = trs.filter(t => (DB.ratings[t.id] || 0) > 0).length;
+    return `<div class="rating-row"><span class="lbl">МОЯ ОЦЕНКА</span><span class="rate-seg">
+      ${Array.from({ length: 10 }, (_, i) => {
+        const f = Math.min(1, Math.max(0, r - i));
+        const pc = Math.round(f * 100);
+        if (f >= 1) return `<button class="lit" title="${i + 1}"></button>`;
+        if (f > 0) return `<button class="part" title="${i + 1}"><i style="width:${pc}%"></i></button>`;
+        return `<button title="${i + 1}"></button>`;
+      }).join('')}
+    </span><span class="rate-num">${r ? r.toLocaleString('ru-RU') : '—'}/10</span>
+    </div>`;
   },
   albumTagEditor(a){
     return `<div class="tagline">${albumTags(a).map(t => hasTag(a.id, t.id)
@@ -286,8 +304,8 @@ export const UI = {
         <div class="page-sub" style="margin:0">АЛЬБОМ</div>
         <h1>${esc(a.title)}</h1>
         <span class="by" data-act="goto" data-h="#/artist/${a.artist}">${esc(ar?.name || '')}</span>
-        <div class="album-meta"><span>${a.year || '—'}</span><span>${esc(a.genre || '')}</span><span>${tracks.length} треков</span><span>${fmt(total)}</span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span></div>
-        ${this.rateSeg(a.id)}
+        <div class="album-meta"><span>${a.year || '—'}</span><span class="dot-sep"></span><span>${esc(a.genre || '')}</span><span class="dot-sep"></span><span>${tracks.length} треков</span><span class="dot-sep"></span><span>${fmt(total)}</span><span class="dot-sep"></span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span></div>
+        ${this.albumRateRow(a)}
         ${this.albumTagEditor(a)}
         <div class="album-actions">
           <button class="btn primary" data-act="play-album" data-id="${a.id}">${I.play} Слушать альбом</button>
@@ -465,15 +483,15 @@ export const UI = {
         </div></div>
       <div class="panel"><h3>MPC-HC (K-Lite)</h3>
         <div class="p-sub">Чтобы MeLab управлял дорожками и субтитрами: в MPC-HC открой <b>View → Options → Player → Web Interface</b> и включи <b>Listen on port</b>. Затем проверь связь:</div>
-        <div class="field"><label>Порт веб-интерфейса MPC-HC</label><input type="number" id="mpc-port" value="${DB.settings.mpcPort || 13579}"></div>
+        <div class="field"><label>Порт веб-интерфейса MPC-HC</label><input type="text" id="mpc-port" value="${DB.settings.mpcPort || 13579}" inputmode="numeric"></div>
+        <div class="field"><label>Путь к mpc-hc64.exe (пусто = найти автоматически)</label><input type="text" id="mpc-exe" value="${esc(DB.settings.mpcExe || '')}" placeholder="C:\Program Files (x86)\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe"></div>
         <button class="btn" data-act="mpc-test">${I.link} Проверить связь</button>
         <div class="p-sub" style="margin-top:14px">Фильмы из подключённой папки открываются в кино-режиме MeLab; для mkv с несколькими дорожками используй MPC-HC — путь к файлу можно скопировать из карточки фильма.</div></div>
       <div class="panel"><h3>Данные</h3>
         <div class="p-sub">Библиотека, рейтинги, теги и плейлисты — в одном JSON. Перенеси на другой ПК вместе с папкой MeLab.</div>
         <div style="display:flex;gap:9px;flex-wrap:wrap">
           <button class="btn" data-act="data-export">${I.down} Экспорт JSON</button>
-          <button class="btn" data-act="data-import">${I.up} Импорт JSON</button>
-          <button class="btn danger" data-act="data-reset">${I.trash} Сброс к демо</button>
+          <button class="btn" data-act="data-import">${I.up} Импорт JSON</button> 
         </div></div>
       <div class="panel"><h3>Горячие клавиши</h3>
         <div class="hotkeys">
@@ -565,7 +583,7 @@ export const UI = {
         </div>
         ${m.fid ? `<div class="d-kv"><span>Файл</span><b>${esc(m.title)}.${m.playable === false ? 'mkv' : 'mp4'}</b></div>
           <button class="btn sm" data-act="copy-path" data-id="${m.id}">${I.copy} Скопировать имя файла для MPC-HC</button>` : ''}
-        ${m.playable === false ? `<div class="p-sub" style="color:var(--amber);margin-top:10px">mkv не воспроизводится в браузере — открой файл в MPC-HC (он поддерживает выбор дорожек и субтитров).</div>` : ''}`;
+        ${m.playable === false ? `<div class="p-sub" style="color:var(--muted);margin-top:10px">mkv откроется во внешнем плеере (MPC-HC) по кнопке «Смотреть» — дорожки и субтитры переключаются в нём.</div>` : ''}`;
     } else if (kind === 'game') {
       const g = byId('games', id); if (!g) return;
       inner = `<img class="d-cover" src="${Covers.src('game', g)}" data-act="cover-pick" data-id="${g.id}" title="Клик — сменить обложку">
@@ -618,9 +636,20 @@ export const UI = {
       <button class="btn sm primary" data-act="game-stop">${I.check} Завершить</button>`;
   },
   // ---------- cinema ----------
+  async playExternal(m){
+    const path = m.path || Files.serverPaths.get(m.fid) || '';
+    if (!path) { this.toast('Нет пути к файлу — синхронизируй папку фильмов', 'err'); return }
+    try {
+      const res = await fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, exe: DB.settings.mpcExe || '' }) });
+      const j = await res.json();
+      if (!res.ok || j.error) { this.toast(j.error || 'Не удалось запустить плеер', 'err'); return }
+      this.toast(j.player === 'default' ? 'Фильм открыт в плеере по умолчанию' : 'Фильм открыт в MPC-HC', 'ok');
+    } catch { this.toast('Сервер не отвечает. Запусти start.bat', 'err') }
+  },
   openCine(id){
     const m = byId('movies', id); if (!m) return;
-    if (m.playable === false) { this.toast('mkv — открой в MPC-HC (путь в карточке фильма)', 'info'); this.drawer('movie', id); return }
+    if (m.playable === false) { this.playExternal(m); return }
     Player.pause();
     this.cine = { m, pos: m.resume || 0, playing: true, dur: m.dur || 5400, subs: this.seedSubs(m) };
     $('#cine-title').textContent = m.title + (m.year ? ` (${m.year})` : '');
@@ -746,6 +775,237 @@ export const UI = {
     if (this.ss.t >= this.ss.dur) { this.ss.i = (this.ss.i + 1) % this.ss.photos.length; this.ssShow() }
   },
   closeSS(){ $('#slideshow').classList.add('hidden'); this.ss = null },
+  // ---------- видео YouTube ----------
+  ytId(url){
+    const s = String(url || '').trim();
+    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+    const m = s.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : '';
+  },
+  ytWatchUrl(t, sec){
+    const vid = this.ytId(t.video);
+    const s = Math.max(0, Math.floor(sec || 0));
+    if (vid) return `https://www.youtube.com/watch?v=${vid}${s ? `&t=${s}s` : ''}`;
+    const u = String(t.video || '');
+    return s ? u + (u.includes('?') ? '&' : '?') + 't=' + s + 's' : u;
+  },
+  openVideo(tid){
+    const t = byId('tracks', tid); if (!t || !t.video) return;
+    this.closeVideo();
+    Player.pause();
+    const vid = this.ytId(t.video);
+    const start = Math.max(0, Math.floor(t.vpos || 0));
+    const IC = {
+      play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/></svg>',
+      pause: '<svg viewBox="0 0 24 24"><path d="M7 4h4v16H7zM13 4h4v16h-4z" fill="currentColor" stroke="none"/></svg>',
+      vol: '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/></svg>',
+      mute: '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M16 9l6 6M22 9l-6 6"/></svg>',
+      cc: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10.5 10.2a2.6 2.6 0 1 0 0 3.6M17 10.2a2.6 2.6 0 1 0 0 3.6"/></svg>',
+      gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg>',
+      fs: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+      loop: '<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg>'
+    };
+    const ov = document.createElement('div');
+    ov.id = 'yt-overlay'; ov.className = 'yt-overlay';
+    ov.innerHTML = `<div class="yt-scrim" data-act="yt-close"></div>
+      <div class="yt-box">
+        <div class="yt-head"><span class="yt-title">${I.yt} ${esc(t.title)}</span>
+          <span class="yt-resume">${start ? `продолжение с ${fmt(start)}` : ''}</span>
+          <a class="btn sm yt-open" href="${esc(this.ytWatchUrl(t, start))}" target="_blank" rel="noopener">Открыть на YouTube</a>
+          <button class="btn sm ghost" data-act="yt-close">Закрыть</button></div>
+        ${vid ? `<div class="yt-stage">
+          <iframe src="https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&rel=0&controls=0&iv_load_policy=3&playsinline=1&start=${start}&enablejsapi=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write" allowfullscreen></iframe>
+          <div class="yt-mask-top"></div>
+          <div class="yt-shield" data-yt="shield"></div>
+          <div class="yt-centerplay">${IC.play}</div>
+          <div class="yt-flash"></div>
+          <div class="yt-foot">
+            <div class="yt-seekrow">
+              <span class="yt-timebadge">0:00 / 0:00</span>
+              <input type="range" class="yt-seek3" min="0" max="1000" value="0" data-yt="seek" title="Перемотка">
+              <button class="yt-nb yt-fs" data-yt="fs" title="Во весь экран (F)">${IC.fs}</button>
+            </div>
+            <div class="yt-foot-row">
+              <span class="yt-foot-side">
+                <button class="yt-nb" data-yt="loop" title="Повтор видео">${IC.loop}</button>
+              </span>
+              <span class="yt-cluster">
+                <button class="yt-nb" data-yt="mute" title="Звук (M)">${IC.vol}</button>
+                <button class="yt-nb" data-yt="cc" title="Субтитры (C)">${IC.cc}</button>
+                <button class="yt-nb" data-yt="set" title="Настройки">${IC.gear}</button>
+              </span>
+              <span class="yt-foot-side right"></span>
+            </div>
+          </div>
+          <div class="yt-pop">
+            <h4>Громкость</h4>
+            <input type="range" class="yt-vol" min="0" max="100" value="100" data-yt="vol" title="Громкость">
+            <h4>Скорость</h4>
+            <div class="yt-rates">${[0.5, 0.75, 1, 1.25, 1.5, 2].map(r => `<button class="yt-rate${r === 1 ? ' on' : ''}" data-yt="rate" data-r="${r}">${r}×</button>`).join('')}</div>
+          </div>
+        </div>`
+          : `<div class="yt-fallback">Ссылка не похожа на YouTube — открой её в новой вкладке.<br><a class="btn sm" href="${esc(t.video)}" target="_blank" rel="noopener">Открыть ссылку</a></div>`}
+      </div>`;
+    document.body.appendChild(ov);
+    if (!vid) return;
+    const box = ov.querySelector('.yt-box');
+    const frame = ov.querySelector('iframe');
+    const link = ov.querySelector('.yt-open');
+    const pop = ov.querySelector('.yt-pop');
+    const st = this._yt = { tid, pos: start, dur: 0, state: 1, vol: 100, muted: false, rate: 1, cc: false, loop: false, scrub: false, timer: 0, onMsg: null, onDoc: null, onFs: null };
+    const send = (func, args) => { try { frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: args || [], id: 1, channel: 'widget' }), '*') } catch {} };
+    const paint = () => {
+      const q = s => ov.querySelector(s);
+      const mb = q('[data-yt="mute"]'); mb.innerHTML = st.muted || st.vol === 0 ? IC.mute : IC.vol; mb.classList.toggle('on', st.muted);
+      const vr = q('[data-yt="vol"]'); vr.value = st.muted ? 0 : st.vol; vr.style.setProperty('--fill', (st.muted ? 0 : st.vol) + '%');
+      q('[data-yt="cc"]').classList.toggle('on', st.cc);
+      q('[data-yt="loop"]').classList.toggle('on', st.loop);
+      ov.querySelectorAll('.yt-rate').forEach(b => b.classList.toggle('on', +b.dataset.r === st.rate));
+      const sk = q('[data-yt="seek"]');
+      if (!st.scrub) { const v = st.dur ? Math.round(st.pos / st.dur * 1000) : 0; sk.value = v; sk.style.setProperty('--fill', (v / 10) + '%') }
+      q('.yt-timebadge').textContent = `${fmt(st.pos)} / ${fmt(st.dur)}`;
+      q('[data-yt="fs"]').classList.toggle('on', document.fullscreenElement === box);
+      const idle = st.state === 0 || st.state === 2 || st.state === 5;
+      box.classList.toggle('paused', idle);
+      q('.yt-centerplay').classList.toggle('show', idle);
+    };
+    const seekTo = sec => {
+      const s = Math.max(0, Math.min(st.dur || sec, sec));
+      st.pos = s; st.lastSent = s; send('seekTo', [s, true]);
+      const sk = ov.querySelector('[data-yt="seek"]');
+      if (sk && !st.scrub) { const v = st.dur ? Math.round(s / st.dur * 1000) : 0; sk.value = v; sk.style.setProperty('--fill', (v / 10) + '%') }
+      ov.querySelector('.yt-timebadge').textContent = `${fmt(s)} / ${fmt(st.dur)}`;
+      if (st.wake) st.wake();
+    };
+    st.seekTo = seekTo;
+    st.toggle = () => { st.state === 1 ? send('pauseVideo') : send('playVideo') };
+    st.toggleMute = () => { send(st.muted ? 'unMute' : 'mute'); st.muted = !st.muted; paint() };
+    st.toggleCc = () => { st.cc = !st.cc; send(st.cc ? 'loadModule' : 'unloadModule', ['captions']); paint() };
+    st.toggleFs = () => { if (document.fullscreenElement === box) document.exitFullscreen().catch(() => {}); else box.requestFullscreen().catch(() => {}) };
+    st.onMsg = e => {
+      if (this._yt !== st) return;
+      if (!/^https:\/\/([a-z0-9-]+\.)*youtube(-nocookie)?\.com$/.test(e.origin || '')) return;
+      let d; try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data } catch { return }
+      if (!d) return;
+      if (d.event === 'onReady') { try { frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*') } catch {} send('getDuration'); send('getVolume'); send('isMuted'); send('getPlaybackRate'); return }
+      const i = d.info || {};
+      if (d.event === 'infoDelivery') {
+        if (typeof i.currentTime === 'number') {
+          st.pos = i.currentTime;
+          const tr = byId('tracks', st.tid);
+          if (tr) { tr.vpos = Math.floor(st.pos); save(); if (link) link.href = this.ytWatchUrl(tr, st.pos) }
+          const r = ov.querySelector('.yt-resume');
+          if (r) r.textContent = st.pos > 1 ? `позиция ${fmt(st.pos)}` : '';
+        }
+        if (typeof i.duration === 'number' && i.duration > 0) st.dur = i.duration;
+        if (typeof i.playerState === 'number') st.state = i.playerState;
+        if (typeof i.volume === 'number') st.vol = i.volume;
+        if (typeof i.muted === 'boolean') st.muted = i.muted;
+        if (typeof i.playbackRate === 'number') st.rate = i.playbackRate;
+        paint();
+      }
+      if (d.event === 'onStateChange') {
+        st.state = d.info;
+        if (d.info === 0) { if (st.loop) { seekTo(0); send('playVideo') } else { st.pos = 0; const tr = byId('tracks', st.tid); if (tr) { tr.vpos = 0; save() } } }
+        if (d.info === 2) { const tr = byId('tracks', st.tid); if (tr) { tr.vpos = Math.floor(st.pos); save() } }
+        paint();
+      }
+    };
+    window.addEventListener('message', st.onMsg);
+    frame.addEventListener('load', () => { try { frame.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*') } catch {} });
+    st.timer = setInterval(() => { send('getCurrentTime'); send('getDuration') }, 1000);
+    ov.addEventListener('click', e => {
+      const b = e.target.closest('[data-yt]'); if (!b) return;
+      const k = b.dataset.yt;
+      if (k === 'play') st.toggle();
+      else if (k === 'shield') {
+        st.toggle();
+        const f = ov.querySelector('.yt-flash');
+        f.innerHTML = st.state === 1 ? IC.pause : IC.play;
+        f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+      }
+      else if (k === 'mute') st.toggleMute();
+      else if (k === 'cc') st.toggleCc();
+      else if (k === 'fs') st.toggleFs();
+      else if (k === 'loop') { st.loop = !st.loop; paint() }
+      else if (k === 'set') pop.classList.toggle('open');
+      else if (k === 'rate') { st.rate = +b.dataset.r; send('setPlaybackRate', [st.rate]); paint() }
+    });
+    const endScrub = () => {
+      if (!st.scrub) return;
+      st.scrub = false; box.classList.remove('scrubbing');
+      const sk = ov.querySelector('[data-yt="seek"]');
+      seekTo(sk.value / 1000 * (st.dur || 0));
+    };
+    st.onUp = endScrub;
+    ov.addEventListener('input', e => {
+      const el = e.target;
+      if (el.dataset.yt === 'vol') { st.vol = +el.value; st.muted = st.vol === 0; send('setVolume', [st.vol]); if (st.vol > 0) send('unMute'); el.style.setProperty('--fill', st.vol + '%'); paint() }
+      if (el.dataset.yt === 'seek') {
+        st.scrub = true; box.classList.add('scrubbing'); if (st.wake) st.wake();
+        const sec = el.value / 1000 * (st.dur || 0);
+        el.style.setProperty('--fill', (el.value / 10) + '%');
+        ov.querySelector('.yt-timebadge').textContent = `${fmt(sec)} / ${fmt(st.dur)}`;
+        st.pos = sec;
+        if (Math.abs(sec - (st.lastSent || 0)) > .2) { st.lastSent = sec; send('seekTo', [sec, true]) }
+      }
+    });
+    ov.addEventListener('change', endScrub);
+    ov.addEventListener('pointerup', endScrub);
+    window.addEventListener('mouseup', endScrub);
+    ov.addEventListener('dblclick', e => { if (e.target.closest('[data-yt="shield"]')) st.toggleFs() });
+    st.onDoc = e => { if (!e.target.closest('.yt-pop') && !e.target.closest('[data-yt="set"]')) pop.classList.remove('open') };
+    document.addEventListener('click', st.onDoc);
+    st.onFs = paint;
+    document.addEventListener('fullscreenchange', st.onFs);
+    st.idleT = 0;
+    const wake = () => {
+      box.classList.remove('idle');
+      clearTimeout(st.idleT);
+      st.idleT = setTimeout(() => { if (!pop.classList.contains('open') && !st.scrub && !box.classList.contains('scrubbing')) box.classList.add('idle') }, 2000);
+    };
+    st.wake = wake;
+    ov.addEventListener('mousemove', wake);
+    ov.addEventListener('mousedown', wake);
+    ov.addEventListener('wheel', wake, { passive: true });
+    wake();
+    if (link) link.addEventListener('click', () => {
+      send('pauseVideo');
+      const tr = byId('tracks', st.tid);
+      if (tr) { tr.vpos = Math.floor(st.pos); save() }
+      const r = ov.querySelector('.yt-resume');
+      if (r) r.textContent = `пауза на ${fmt(st.pos)}`;
+    });
+    paint();
+  },
+  ytKey(e){
+    const st = this._yt; if (!st) return;
+    if (st.wake) st.wake();
+    const k = e.key;
+    if (k === ' ') { e.preventDefault(); st.toggle() }
+    else if (k === 'ArrowRight') { e.preventDefault(); st.seekTo(st.pos + 5) }
+    else if (k === 'ArrowLeft') { e.preventDefault(); st.seekTo(st.pos - 5) }
+    else if (k.toLowerCase() === 'm') st.toggleMute();
+    else if (k.toLowerCase() === 'c') st.toggleCc();
+    else if (k.toLowerCase() === 'f') st.toggleFs();
+  },
+  closeVideo(){
+    const st = this._yt;
+    if (st) {
+      clearInterval(st.timer);
+      clearTimeout(st.idleT);
+      window.removeEventListener('message', st.onMsg);
+      window.removeEventListener('mouseup', st.onUp);
+      window.removeEventListener('mouseup', st.onUp);
+      document.removeEventListener('click', st.onDoc);
+      document.removeEventListener('fullscreenchange', st.onFs);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      const tr = byId('tracks', st.tid);
+      if (tr && st.pos > 0) { tr.vpos = Math.floor(st.pos); save() }
+      this._yt = null;
+    }
+    const ov = document.getElementById('yt-overlay'); if (ov) ov.remove();
+  },
   // ---------- поиск ----------
   search(q){
     const box = $('#omni-results');
@@ -778,13 +1038,14 @@ export const UI = {
     this.modal(`<h3>Информация о треке</h3>
       <div class="field"><label>Название</label><input id="ed-title" value="${esc(t.title)}"></div>
       <div class="field-row">
-        <div class="field"><label>№ трека</label><input id="ed-no" type="number" value="${t.no || ''}"></div>
-        <div class="field"><label>Год</label><input id="ed-year" type="number" value="${t.year || ''}"></div>
-        <div class="field"><label>Жанр</label><input id="ed-genre" value="${esc(t.genre || '')}"></div>
+        <div class="field"><label>№ трека</label><input id="ed-no" type="text" inputmode="numeric" value="${t.no || ''}"></div>
+        <div class="field"><label>Год</label><div class="field-with-check"><input id="ed-year" type="text" inputmode="numeric" value="${t.year || ''}"><label class="neon-radio-label"><input type="checkbox" id="ed-year-all"><span class="neon-radio"></span><span class="neon-radio-text">весь альбом</span></label></div></div>
+        <div class="field"><label>Жанр</label><div class="field-with-check"><input id="ed-genre" value="${esc(t.genre || '')}"><label class="neon-radio-label"><input type="checkbox" id="ed-genre-all"><span class="neon-radio"></span><span class="neon-radio-text">весь альбом</span></label></div></div>
       </div>
+      <div class="field"><label>Видео (ссылка YouTube)</label><input id="ed-video" value="${esc(t.video || '')}" placeholder="https://www.youtube.com/watch?v=…"></div>
       <div class="field"><label>Альбом</label><input id="ed-album" value="${esc(al?.title || '')}"></div>
       <div class="field"><label>Исполнитель</label><input id="ed-artist" value="${esc(ar?.name || '')}"></div>
-      ${canWrite ? `<label class="chk" style="margin-top:8px;display:flex;align-items:center;gap:8px"><input type="checkbox" id="ed-write" checked> Записать теги в файл ${t.fmt.toUpperCase()}</label>
+      ${canWrite ? `<label class="neon-radio-label" style="margin-top:8px"><input type="checkbox" id="ed-write" checked><span class="neon-radio"></span><span class="neon-radio-text">Записать теги в файл ${t.fmt.toUpperCase()}</span></label>
       <div class="p-sub" style="margin-top:4px;color:var(--muted)">При сохранении обновится и база, и сам файл на диске.</div>` :
         `<div class="p-sub" style="margin-top:8px;color:var(--amber)">Запись в файл недоступна: ${t.src !== 'file' ? 'это демо-запись, файла на диске нет' : Files.serverPaths.has(t.fid) ? 'серверный режим — запись включится после обновления server.py' : (!t.fmt || !['mp3','flac'].includes(t.fmt)) ? 'формат ' + (t.fmt || '?') + ' не поддерживается' : 'нет хэндла файла — нажми «Синхронизировать» для этой папки в Настройках'}</div>`}
       <div class="m-acts">
@@ -798,9 +1059,34 @@ export const UI = {
       const newGenre = $('#ed-genre').value.trim();
       const newAlbum = $('#ed-album').value.trim();
       const newArtist = $('#ed-artist').value.trim();
-      patchTrack(t.id, { title: newTitle, no: newNo, year: newYear, genre: newGenre });
+      patchTrack(t.id, { title: newTitle, no: newNo, year: newYear, genre: newGenre, video: $('#ed-video').value.trim() });
       if (al && newAlbum && newAlbum !== al.title) renameAlbum(al.id, { title: newAlbum });
       if (ar && newArtist && newArtist !== ar.name) renameArtist(ar.id, newArtist);
+      const yearAll = $('#ed-year-all').checked;
+      const genreAll = $('#ed-genre-all').checked;
+      if (yearAll || genreAll) {
+        const siblings = DB.tracks.filter(x => x.album === t.album && x.id !== t.id);
+        for (const tr of siblings) {
+          const p = {};
+          if (yearAll) p.year = newYear;
+          if (genreAll) p.genre = newGenre;
+          patchTrack(tr.id, p);
+        }
+        if (canWrite) {
+          const toWrite = siblings.filter(tr => Files.canWriteTags(tr.fid));
+          if (toWrite.length) {
+            let ok = 0;
+            for (const tr of toWrite) {
+              const trAl = albumOf(tr), trAr = trAl && artistOf(trAl);
+              const wp = { title: tr.title, no: tr.no, album: trAl?.title || '', artist: trAr?.name || '' };
+              if (yearAll) wp.year = newYear; else wp.year = tr.year;
+              if (genreAll) wp.genre = newGenre; else wp.genre = tr.genre;
+              try { await Files.writeTags(tr.fid, wp); ok++ } catch {}
+            }
+            if (ok) this.toast(`Применено к ${ok} трекам альбома`, 'ok');
+          }
+        }
+      }
       if (canWrite && $('#ed-write').checked) {
         try {
           const tags = { title: newTitle, no: newNo, year: newYear, genre: newGenre, album: newAlbum, artist: newArtist };
@@ -989,6 +1275,8 @@ export const UI = {
         case 'nav': case 'goto': stop(); location.hash = t.dataset.h; this.closeDrawer(); break;
         case 'tag-page': stop(); location.hash = '#/tag/' + id; this.closeDrawer(); break;
         case 'edit-track': { stop(); this.editTrack(id); break }
+        case 'track-video': { stop(); this.openVideo(id); break }
+        case 'yt-close': { stop(); this.closeVideo(); break }
         case 'play-track': { stop(); const tr = byId('tracks', id); if (!tr) break;
           const lp = t.dataset.list || '';
           if (lp.startsWith('pl:')) { const pl = byId('playlists', lp.slice(3)); const list = plTracks(pl);
@@ -1165,6 +1453,7 @@ export const UI = {
     });
     document.addEventListener('change', e => {
       const el = e.target;
+      if (el.id === 'mpc-exe') { DB.settings.mpcExe = el.value.trim(); save(); return }
       if (el.dataset.taggroup) { const t = byId('tags', el.dataset.taggroup); if (t) { t.group = el.value; save(); Bus.emit('change') } return }
       if (el.dataset.rule !== undefined) {
         const wrap = el.closest('[data-pl]'); const p = byId('playlists', wrap.dataset.pl);
@@ -1236,12 +1525,14 @@ export const UI = {
     document.addEventListener('keydown', e => {
       const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '');
       if (e.key === 'Escape') {
-        if (this.cine) this.closeCine(); else if (this.ss) this.closeSS(); else if (this.lb) this.closeLB();
+        if (document.getElementById('yt-overlay')) this.closeVideo();
+        else if (this.cine) this.closeCine(); else if (this.ss) this.closeSS(); else if (this.lb) this.closeLB();
         else if (!$('#nowplaying').classList.contains('hidden')) this.closeNP();
         else { this.closeModal(); this.closeDrawer(); $('#omni-results').classList.remove('open') }
         return;
       }
       if (typing) return;
+      if (this._yt) { this.ytKey(e); return }
       if (e.key === ' ') { e.preventDefault(); Player.toggle() }
       else if (e.key === 'ArrowRight') Player.seek(Player.pos() + 5);
       else if (e.key === 'ArrowLeft') Player.seek(Player.pos() - 5);

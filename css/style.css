@@ -192,7 +192,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .tag-edit:hover{color:var(--violet2);border-color:var(--violet)}
 
 .tracklist{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:rgba(13,11,26,.6)}
-.trow{display:grid;grid-template-columns:34px 26px 1fr auto auto auto;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid rgba(168,85,247,.07);cursor:pointer;transition:.14s;position:relative}
+.trow{display:grid;grid-template-columns:34px 26px 1fr auto auto auto auto;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid rgba(168,85,247,.07);cursor:pointer;transition:.14s;position:relative}
 .trow:last-child{border-bottom:none}
 .trow:hover{background:rgba(139,92,246,.09)}
 .trow.playing{background:linear-gradient(90deg,rgba(139,92,246,.2),rgba(255,61,242,.06))}
@@ -452,3 +452,204 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
   .trow .t-no,.trow .t-fmt{display:none}
   .cine-selects{display:none}
 }
+
+/* --- оценка трека в списке --- */
+.t-rate{display:flex;align-items:center;gap:3px;flex:none}
+.t-rate button{width:14px;height:9px;border-radius:3px;background:var(--surface2);border:1px solid var(--line);transition:.12s;padding:0}
+.t-rate button:hover{border-color:var(--amber);transform:scaleY(1.3)}
+.t-rate button.lit{background:linear-gradient(180deg,var(--amber),#d97706);border-color:var(--amber);box-shadow:0 0 6px rgba(255,176,32,.4)}
+.t-rate b{min-width:14px;margin-left:4px;font-family:var(--mono);font-size:11px;line-height:1;color:var(--amber);font-weight:700}
+.rate-hint{margin-left:10px;font-size:11px;color:rgba(255,255,255,.4)}
+.rate-seg button:not([data-act]){cursor:default}
+.rate-seg button.part{position:relative;overflow:hidden;background:var(--surface2)}
+.rate-seg button.part i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(180deg,var(--amber),#d97706)}
+@media (max-width:860px){.t-rate{display:none}}
+
+/* --- точки-разделители на странице альбома --- */
+.album-meta .dot-sep{width:4px;height:4px;border-radius:50%;background:var(--dim);flex:none;align-self:center;margin-top:2px}
+
+/* --- неоновые радиокнопки в модалке трека --- */
+.field-with-check{display:flex;align-items:center;gap:8px}
+.field-with-check>input{flex:1;min-width:0}
+.neon-radio-label{display:inline-flex;align-items:center;gap:7px;cursor:pointer;white-space:nowrap;flex:none}
+.neon-radio-label input[type=checkbox]{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+.neon-radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--line2);background:transparent;position:relative;transition:.2s;flex:none}
+.neon-radio-label input:checked + .neon-radio{border-color:var(--violet2);box-shadow:0 0 8px rgba(168,85,247,.6),0 0 16px rgba(168,85,247,.25)}
+.neon-radio-label input:checked + .neon-radio::after{content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:var(--violet2);box-shadow:0 0 6px rgba(168,85,247,.8)}
+.neon-radio-label:hover .neon-radio{border-color:var(--violet);box-shadow:0 0 6px rgba(168,85,247,.35)}
+.neon-radio-text{font-size:12px;color:var(--muted);font-weight:600;line-height:20px}
+.neon-radio-label:hover .neon-radio-text{color:var(--violet2)}
+
+/* --- YouTube: иконка в строке трека и оверлей просмотра --- */
+.t-video-slot{width:64px;height:22px;display:inline-flex;align-items:center;justify-content:flex-start;flex:none;line-height:0}
+.t-video{width:32px;height:22px;padding:0;border:none;background:none;display:inline-flex;align-items:center;justify-content:center;line-height:0;border-radius:6px;transition:.15s;vertical-align:middle}
+.t-video svg{display:block;width:30px;height:21px;stroke:none}
+.t-video:hover{filter:drop-shadow(0 0 9px rgba(255,0,0,.65));transform:none}
+.t-video:focus{outline:none}
+.t-video:focus-visible{outline:2px solid var(--violet2);outline-offset:2px}
+.yt-overlay{position:fixed;inset:0;z-index:110;display:grid;place-items:center;animation:ovIn .25s backwards}
+.yt-scrim{position:absolute;inset:0;background:rgba(3,2,8,.86);backdrop-filter:blur(14px)}
+.yt-box{position:relative;width:min(1900px,94vw,calc((100vh - 150px)*16/9));background:linear-gradient(180deg,var(--overlay),var(--bg2));border:1px solid var(--line2);border-radius:18px;box-shadow:0 40px 120px rgba(0,0,0,.8),0 0 60px rgba(255,59,48,.12);overflow:hidden;animation:ytIn .3s cubic-bezier(.2,.8,.25,1) backwards}
+@keyframes ytIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.yt-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px;background:linear-gradient(180deg,#1c1c21,#141418);border-bottom:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.yt-head .yt-title{color:#f4f4f7;font-size:14px;letter-spacing:.2px}
+.yt-head .yt-resume{color:#8f8f99}
+.yt-head .btn{background:#232329;border:1px solid #34343c;color:#e9e9ee;box-shadow:none}
+.yt-head .btn:hover{background:#2d2d35;border-color:#4a4a54;transform:none;box-shadow:none}
+.yt-head .btn.ghost{background:transparent;border-color:#34343c;color:#b9b9c2}
+.yt-head .btn.ghost:hover{background:#232329;color:#fff}
+.yt-title{display:flex;align-items:center;gap:9px;font-weight:800;font-size:14.5px;margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.yt-title svg{display:block;width:26px;height:19px;stroke:none;flex:none}
+.yt-resume{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-right:6px;white-space:nowrap}
+.yt-box iframe{display:block;width:100%;aspect-ratio:16/9;border:none;background:#000}
+.yt-fallback{padding:48px 24px;text-align:center;color:var(--muted);font-size:14px;line-height:2}
+
+/* --- маски поверх родного плеера YouTube: тёмная верхняя полоса и три значка внизу справа --- */
+.yt-stage{position:relative;line-height:0}
+.yt-mask-top{position:absolute;top:0;left:0;right:0;height:64px;background:#141418;border-bottom:1px solid #2b2b33;pointer-events:none;z-index:2}
+.yt-foot{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:6px;padding:0 12px;z-index:3;background:rgba(14,14,18,.88);backdrop-filter:blur(12px);border-top:1px solid #2b2b33}
+.yt-foot-spacer{flex:1}
+.yt-nb{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;color:#e9e9ee;background:transparent;transition:.15s}
+.yt-nb:hover{background:rgba(255,255,255,.12)}
+.yt-nb.on{color:var(--cyan);box-shadow:inset 0 0 10px rgba(34,211,238,.35)}
+.yt-nb svg{width:17px;height:17px}
+.yt-pop{position:absolute;right:10px;bottom:58px;z-index:4;width:230px;max-height:260px;overflow-y:auto;background:rgba(10,8,22,.92);backdrop-filter:blur(10px);border:1px solid var(--line2);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.7);padding:12px;display:none;line-height:1.4}
+.yt-pop.open{display:block}
+.yt-pop h4{font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim);margin:2px 0 8px}
+.yt-vol{width:100%;margin:2px 0 12px}
+.yt-rates{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.yt-rate{padding:5px 10px;border-radius:8px;border:1px solid var(--line);font-family:var(--mono);font-size:11.5px;color:var(--muted);transition:.15s}
+.yt-rate:hover{color:var(--text);border-color:var(--violet)}
+.yt-rate.on{color:#fff;border-color:var(--violet2);background:rgba(139,92,246,.28);box-shadow:0 0 10px rgba(139,92,246,.35)}
+.yt-looprow{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);font-weight:600}
+
+/* --- финальная калибровка видеоплеера YouTube (перекрывает старые правила) --- */
+.yt-ctrl,.yt-own3,.yt-mask-br{display:none!important}
+.yt-stage{position:relative;line-height:0}
+.yt-box iframe{display:block;width:100%;aspect-ratio:16/9;border:none;background:#000}
+.yt-mask-top{position:absolute;top:0;left:0;right:0;height:64px;background:#141418;border-bottom:1px solid #2b2b33;pointer-events:none;z-index:2}
+.yt-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px;background:linear-gradient(180deg,#1c1c21,#141418);border-bottom:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.yt-head .yt-title{color:#f4f4f7;font-size:14px;letter-spacing:.2px}
+.yt-head .yt-resume{color:#8f8f99}
+.yt-head .btn{background:#232329;border:1px solid #34343c;color:#e9e9ee;box-shadow:none}
+.yt-head .btn:hover{background:#2d2d35;border-color:#4a4a54;transform:none;box-shadow:none}
+.yt-head .btn.ghost{background:transparent;border-color:#34343c;color:#b9b9c2}
+.yt-head .btn.ghost:hover{background:#232329;color:#fff}
+.yt-foot{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:6px;padding:0 12px;z-index:3;background:rgba(14,14,18,.88);backdrop-filter:blur(12px);border-top:1px solid #2b2b33}
+.yt-foot-spacer{flex:1}
+.yt-nb{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;color:#e9e9ee;background:transparent;transition:.15s}
+.yt-nb:hover{background:rgba(255,255,255,.12)}
+.yt-nb.on{color:var(--cyan);box-shadow:inset 0 0 10px rgba(34,211,238,.35)}
+.yt-nb svg{width:18px;height:18px}
+.yt-pop{position:absolute;right:10px;bottom:58px;z-index:4;width:230px;max-height:260px;overflow-y:auto;background:rgba(10,8,22,.92);backdrop-filter:blur(10px);border:1px solid var(--line2);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.7);padding:12px;display:none;line-height:1.4}
+.yt-pop.open{display:block}
+.yt-pop h4{font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim);margin:2px 0 8px}
+.yt-vol{width:100%;margin:2px 0 12px}
+.yt-rates{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.yt-rate{padding:5px 10px;border-radius:8px;border:1px solid var(--line);font-family:var(--mono);font-size:11.5px;color:var(--muted);transition:.15s}
+.yt-rate:hover{color:var(--text);border-color:var(--violet)}
+.yt-rate.on{color:#fff;border-color:var(--violet2);background:rgba(139,92,246,.28);box-shadow:0 0 10px rgba(139,92,246,.35)}
+.t-video:hover{filter:drop-shadow(0 0 9px rgba(255,0,0,.65));transform:none}
+
+/* --- прозрачные хэдер и футер видеоплеера --- */
+.yt-box{background:transparent}
+.yt-mask-top{display:none}
+.yt-head{position:absolute;top:0;left:0;right:0;z-index:5;background:linear-gradient(180deg,rgba(8,6,20,.92) 0%,rgba(8,6,20,.55) 55%,rgba(8,6,20,0) 100%);border-bottom:none;box-shadow:none;padding:12px 18px 34px}
+.yt-head .btn{background:rgba(20,20,26,.55);border:1px solid rgba(255,255,255,.14);color:#e9e9ee;backdrop-filter:blur(6px);box-shadow:none}
+.yt-head .btn:hover{background:rgba(40,40,50,.7);border-color:rgba(255,255,255,.25);transform:none;box-shadow:none}
+.yt-head .btn.ghost{background:transparent}
+.yt-head .btn.ghost:hover{background:rgba(20,20,26,.55)}
+.yt-foot{height:64px;align-items:flex-end;padding:0 12px 8px;background:linear-gradient(0deg,rgba(5,4,12,.78) 0%,rgba(5,4,12,.35) 60%,rgba(5,4,12,0) 100%);backdrop-filter:none;border-top:none}
+.yt-cluster{display:flex;gap:4px;padding:4px 6px 4px 44px;border-radius:12px;background:rgba(10,10,16,.92);backdrop-filter:blur(8px);box-shadow:0 2px 12px rgba(0,0,0,.5)}
+.yt-nb{width:34px;height:34px}
+
+/* --- карточка паузы/повтора поверх родных панелей YouTube --- */
+.yt-pausecard{position:absolute;inset:0;z-index:2;display:none;place-items:center;align-content:center;gap:14px;background:rgba(5,4,12,.62);backdrop-filter:blur(10px);cursor:pointer}
+.yt-pausecard.show{display:grid}
+.yt-bigplay{width:74px;height:74px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,var(--violet),var(--magenta));box-shadow:0 8px 32px rgba(139,92,246,.55);transition:.15s}
+.yt-bigplay:hover{transform:scale(1.06);filter:brightness(1.12)}
+.yt-bigplay svg{width:30px;height:30px;fill:currentColor;stroke:none}
+.yt-pauselabel{font-family:var(--mono);font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted)}
+
+/* --- возврат как было: без карточки паузы; значки крупнее и без тёмной подложки --- */
+.yt-pausecard{display:none!important}
+.yt-cluster{background:transparent;backdrop-filter:none;box-shadow:none;padding:0;gap:12px}
+.yt-nb{width:46px;height:46px;border-radius:12px;color:#fff;background:transparent;filter:drop-shadow(0 2px 6px rgba(0,0,0,.65))}
+.yt-nb svg{width:26px;height:26px}
+.yt-nb:hover{background:transparent;transform:scale(1.1);filter:drop-shadow(0 0 10px rgba(255,255,255,.45))}
+.yt-nb.on{color:var(--cyan);box-shadow:none;filter:drop-shadow(0 0 10px rgba(34,211,238,.7))}
+.yt-foot{height:70px;padding:0 14px 10px}
+
+/* --- щит от родного затемнения при hover + центрированные значки + своя перемотка --- */
+.yt-shield{position:absolute;inset:0;z-index:1;cursor:pointer}
+.yt-flash{position:absolute;inset:0;margin:auto;z-index:2;width:84px;height:84px;border-radius:50%;display:grid;place-items:center;background:rgba(8,6,20,.55);color:#fff;opacity:0;pointer-events:none}
+.yt-flash svg{width:34px;height:34px;fill:currentColor;stroke:none}
+.yt-flash.go{animation:ytFlash .5s ease-out}
+@keyframes ytFlash{0%{opacity:.9;transform:scale(.8)}100%{opacity:0;transform:scale(1.25)}}
+.yt-foot{height:auto;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px 12px;background:linear-gradient(0deg,rgba(5,4,12,.72) 0%,rgba(5,4,12,.28) 65%,rgba(5,4,12,0) 100%);backdrop-filter:none;border-top:none}
+.yt-seek2{flex:1 1 100%;min-width:0;height:4px;background:linear-gradient(90deg,var(--magenta) var(--fill,0%),rgba(255,255,255,.28) var(--fill,0%));border-radius:4px}
+.yt-seek2::-webkit-slider-thumb{width:12px;height:12px;background:#fff;border:2px solid var(--magenta);box-shadow:0 0 10px rgba(255,61,242,.8)}
+.yt-seek2::-moz-range-thumb{width:12px;height:12px;background:#fff;border:2px solid var(--magenta)}
+.yt-foot-row{flex:1 1 100%;display:flex;align-items:center;gap:12px}
+.yt-foot-side{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.yt-foot-side.right{justify-content:flex-end}
+.yt-cluster{flex:none;display:flex;gap:18px;background:transparent;backdrop-filter:none;box-shadow:none;padding:0}
+.yt-time2{font-family:var(--mono);font-size:12px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.8);white-space:nowrap}
+.yt-pop{bottom:104px}
+
+/* --- одна родная красная полоса перемотки; на паузе хэдер и футер глушат родные панели YouTube --- */
+.yt-seek2{display:none!important}
+.yt-foot{height:64px;flex-wrap:nowrap;align-items:center;padding:0 14px;background:linear-gradient(0deg,rgba(5,4,12,.72) 0%,rgba(5,4,12,.28) 65%,rgba(5,4,12,0) 100%)}
+.yt-foot-row{flex:1 1 auto;display:flex;align-items:center;gap:12px}
+.yt-box.paused .yt-head{background:#101016;padding:12px 18px;box-shadow:none}
+.yt-box.paused .yt-foot{background:#101016;border-top:1px solid #23232c}
+.yt-box.paused .yt-time2{display:none}
+.yt-pop{bottom:70px}
+
+/* --- прозрачные хэдер/футер всегда; своя красная линия перемотки как у YouTube; без подсказок --- */
+.yt-head{background:linear-gradient(180deg,rgba(8,6,20,.85) 0%,rgba(8,6,20,.4) 55%,rgba(8,6,20,0) 100%);padding:12px 18px 30px}
+.yt-box.paused .yt-head{background:linear-gradient(180deg,rgba(8,6,20,.85) 0%,rgba(8,6,20,.4) 55%,rgba(8,6,20,0) 100%);padding:12px 18px 30px}
+.yt-foot{pointer-events:none;height:auto;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 14px 10px;background:linear-gradient(0deg,rgba(5,4,12,.72) 0%,rgba(5,4,12,.25) 60%,rgba(5,4,12,0) 100%);border-top:none}
+.yt-box.paused .yt-foot{background:linear-gradient(0deg,rgba(5,4,12,.72) 0%,rgba(5,4,12,.25) 60%,rgba(5,4,12,0) 100%);border-top:none}
+.yt-foot button,.yt-foot input{pointer-events:auto}
+.yt-time2{display:none}
+.yt-seekrow{flex:1 1 100%;display:flex;align-items:center;gap:12px;min-width:0}
+.yt-timebadge{font-family:var(--mono);font-size:11.5px;color:#fff;background:rgba(8,6,20,.6);padding:3px 8px;border-radius:6px;white-space:nowrap;flex:none}
+.yt-seek3{flex:1;min-width:0;height:4px;background:linear-gradient(90deg,#f00 var(--fill,0%),rgba(255,255,255,.35) var(--fill,0%));border-radius:2px}
+.yt-seek3::-webkit-slider-thumb{width:12px;height:12px;background:#f00;border:none;box-shadow:0 0 8px rgba(255,0,0,.7)}
+.yt-seek3::-moz-range-thumb{width:12px;height:12px;background:#f00;border:none;box-shadow:0 0 8px rgba(255,0,0,.7)}
+.yt-fs{width:34px;height:34px;flex:none}
+.yt-centerplay{position:absolute;inset:0;margin:auto;width:76px;height:76px;border-radius:50%;display:none;place-items:center;background:rgba(8,6,20,.6);color:#fff;z-index:2;pointer-events:none}
+.yt-centerplay.show{display:grid}
+.yt-centerplay svg{width:30px;height:30px;fill:currentColor;stroke:none}
+.yt-pop{bottom:96px}
+
+/* --- через 2с без движения мыши весь chrome растворяется: остаётся чистое видео --- */
+.yt-head,.yt-foot,.yt-centerplay,.yt-pop{transition:opacity .25s ease}
+.yt-box.idle .yt-head,.yt-box.idle .yt-foot,.yt-box.idle .yt-centerplay,.yt-box.idle .yt-pop{opacity:0;pointer-events:none}
+.yt-box.idle .yt-head *,.yt-box.idle .yt-foot *{pointer-events:none}
+.yt-box.idle .yt-shield{cursor:none}
+
+/* --- перемотка: живая протяжка ползунка, полоса всегда кликабельна и не гаснет во время drag --- */
+.yt-seekrow{pointer-events:auto;position:relative;z-index:4}
+.yt-seek3{cursor:pointer;height:6px}
+.yt-seek3::-webkit-slider-thumb{width:14px;height:14px;background:#f00;border:none;box-shadow:0 0 10px rgba(255,0,0,.8)}
+.yt-seek3::-moz-range-thumb{width:14px;height:14px;background:#f00;border:none;box-shadow:0 0 10px rgba(255,0,0,.8)}
+.yt-box.idle .yt-seekrow{pointer-events:none}
+.yt-box.scrubbing .yt-head,.yt-box.scrubbing .yt-foot,.yt-box.scrubbing .yt-centerplay,.yt-box.scrubbing .yt-pop{opacity:1!important}
+.yt-box.scrubbing .yt-foot *,.yt-box.scrubbing .yt-head *{pointer-events:auto}
+.yt-box.scrubbing .yt-shield{cursor:default}
+
+
+/* --- хэдер и футер видеоплеера полностью прозрачные во всех состояниях (play / пауза / перемотка / idle) --- */
+.yt-head,.yt-box.paused .yt-head,.yt-box.scrubbing .yt-head{background:transparent!important;box-shadow:none!important;border-bottom:none!important;pointer-events:none;padding:12px 18px 26px}
+.yt-head .btn,.yt-head a{pointer-events:auto}
+.yt-head .btn{background:transparent!important;border:1px solid rgba(255,255,255,.22);color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.85);backdrop-filter:none;box-shadow:none}
+.yt-head .btn:hover{background:rgba(255,255,255,.12)!important;border-color:rgba(255,255,255,.45);transform:none;box-shadow:none}
+.yt-head .btn.ghost{background:transparent!important;border-color:rgba(255,255,255,.22)}
+.yt-head .btn.ghost:hover{background:rgba(255,255,255,.12)!important}
+.yt-foot,.yt-box.paused .yt-foot,.yt-box.scrubbing .yt-foot{background:transparent!important;border-top:none!important;backdrop-filter:none!important;box-shadow:none!important}
+.yt-timebadge{background:transparent!important;padding:3px 0;text-shadow:0 1px 4px rgba(0,0,0,.85)}
+.yt-title,.yt-resume{text-shadow:0 1px 6px rgba(0,0,0,.85)}
+.yt-time2{text-shadow:0 1px 4px rgba(0,0,0,.85)}
+.yt-nb{filter:drop-shadow(0 2px 6px rgba(0,0,0,.8))}

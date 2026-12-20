@@ -15,7 +15,7 @@ export function initStore(){
   try { const raw = localStorage.getItem(KEY); DB = raw ? JSON.parse(raw) : buildSeed();
     if (!DB || DB.v !== 1) DB = buildSeed();
   } catch { DB = buildSeed() }
-  DB.favs = DB.favs || {}; DB.plays = DB.plays || {}; DB.added = DB.added || {};
+  DB.favs = DB.favs || {}; DB.plays = DB.plays || {}; DB.added = DB.added || {}; DB.ratings = DB.ratings || {};
   DB.settings = Object.assign({ vol: .8, muted: false, roots: [], mpcPort: 13579 }, DB.settings);
   normalizeLibrary();
   save();
@@ -28,7 +28,7 @@ export const hrs = n => (Math.round((n || 0) * 10) / 10).toLocaleString('ru-RU')
 export const snap = () => JSON.stringify(DB);
 export function restore(s){ try { DB = JSON.parse(s); save(); Bus.emit('change') } catch {} }
 export const byId = (arr, id) => DB[arr].find(x => x.id === id);
-// слияние дублей альбомов/артистов + перенос тегов альбомов на уровень группы (один раз)
+// слияние дублей альбомов/артистов + перенос тегов + чистка фантомов и дублей треков
 export function normalizeLibrary(){
   let changed = false;
   for (const p of DB.playlists) {
@@ -57,7 +57,7 @@ export function normalizeLibrary(){
   const dirOf = a => {
     const t = DB.tracks.find(x => x.album === a.id && x.rel);
     if (!t) return '';
-    return t.rel.split(/[\\/]/).slice(0, -1).join('/').replace(/\/(?:cd|disc|диск)\s*\d+$/i, '');
+    return t.rel.split(/[/]/).slice(0, -1).join('/').replace(/\/(?:cd|disc|диск)\s*\d+$/i, '');
   };
   const groups = new Map();
   for (const a of DB.albums) {
@@ -95,6 +95,53 @@ export function normalizeLibrary(){
     if (a.artist !== bestId) { a.artist = bestId; changed = true }
     trs.forEach(t => { if (t.artist !== bestId) { t.artist = bestId; changed = true } });
   }
+  // перенос старых оценок альбомов на треки (один раз)
+  if (!DB.ratingsMigrated) {
+    for (const a of DB.albums) {
+      const old = DB.ratings[a.id] || 0;
+      if (!old) continue;
+      const trs = DB.tracks.filter(t => t.album === a.id);
+      if (trs.length && !trs.some(t => DB.ratings[t.id])) trs.forEach(t => DB.ratings[t.id] = old);
+      delete DB.ratings[a.id];
+    }
+    DB.ratingsMigrated = true; changed = true;
+  }
+  // дедуп: один файл = одна запись (остаётся тот, что с длительностью)
+  const seen = new Map(); const dupIds = new Set();
+  for (const t of DB.tracks) {
+    if (!t.path) continue;
+    const k = (t.root || '') + '::' + t.path;
+    if (seen.has(k)) {
+      const keep = seen.get(k);
+      const main = (t.dur || 0) > (keep.dur || 0) ? t : keep;
+      const drop = main === t ? keep : t;
+      if (!DB.ratings[main.id] && DB.ratings[drop.id]) DB.ratings[main.id] = DB.ratings[drop.id];
+      delete DB.ratings[drop.id];
+      dupIds.add(drop.id); seen.set(k, main);
+    } else seen.set(k, t);
+  }
+  if (dupIds.size) {
+    DB.tracks = DB.tracks.filter(t => !dupIds.has(t.id));
+    DB.playlists.forEach(p => { if (p.trackIds) p.trackIds = p.trackIds.filter(id => !dupIds.has(id)) });
+    changed = true;
+  }
+  // фантомы: треки без пути к файлу
+  const noPath = DB.tracks.filter(t => !t.path);
+  if (noPath.length) {
+    const ids = new Set(noPath.map(t => t.id));
+    DB.tracks = DB.tracks.filter(t => !ids.has(t.id));
+    DB.playlists.forEach(p => { if (p.trackIds) p.trackIds = p.trackIds.filter(id => !ids.has(id)) });
+    for (const id of ids) delete DB.ratings[id];
+    changed = true;
+  }
+  // пустые альбомы (без треков)
+  const emptyAl = DB.albums.filter(a => !DB.tracks.some(t => t.album === a.id));
+  if (emptyAl.length) {
+    const aid = new Set(emptyAl.map(a => a.id));
+    DB.albums = DB.albums.filter(a => !aid.has(a.id));
+    for (const id of aid) delete DB.ratings[id];
+    changed = true;
+  }
   const before = DB.artists.length;
   DB.artists = DB.artists.filter(ar => DB.albums.some(a => a.artist === ar.id));
   if (DB.artists.length !== before) changed = true;
@@ -103,8 +150,14 @@ export function normalizeLibrary(){
 }
 export const artistOf = a => byId('artists', a.artist);
 export const albumOf = t => byId('albums', t.album);
-export const rating = id => DB.ratings[id] || 0;
-export function rate(id, n){ DB.ratings[id] = n; save(); Bus.emit('change') }
+function isAlbumId(id){ return DB.albums.some(a => a.id === id) }
+export function trackAvg(albumId){
+  const rated = DB.tracks.filter(t => t.album === albumId).map(t => DB.ratings[t.id] || 0).filter(r => r > 0);
+  if (!rated.length) return 0;
+  return Math.round(rated.reduce((s, r) => s + r, 0) / rated.length * 10) / 10;
+}
+export const rating = id => isAlbumId(id) ? trackAvg(id) : (DB.ratings[id] || 0);
+export function rate(id, n){ DB.ratings[id] = (DB.ratings[id] === n ? 0 : n); save(); Bus.emit('change') }
 export const tagsOf = id => (DB.itemTags[id] || []).map(t => byId('tags', t)).filter(Boolean);
 export function hasTag(id, tid){ return (DB.itemTags[id] || []).includes(tid) }
 export function albumTags(a){
@@ -143,6 +196,7 @@ export function patchTrack(id, patch){
   if (patch.no !== undefined) t.no = +patch.no || 0;
   if (patch.year !== undefined) t.year = +patch.year || 0;
   if (patch.genre !== undefined) t.genre = patch.genre;
+  if (patch.video !== undefined) t.video = patch.video;
   save(); Bus.emit('change');
 }
 export function renameTag(tid, name, color, group){ const t = byId('tags', tid); if (!t) return;

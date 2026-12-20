@@ -1,5 +1,5 @@
 # MeLab — локальный сервер: сканирует папки по пути, читает теги, стримит файлы.
-import http.server, socketserver, json, os, re, threading, webbrowser, sys, mimetypes
+import http.server, socketserver, json, os, re, threading, webbrowser, sys, mimetypes, subprocess
 import tagwrite
 from urllib.parse import urlparse, parse_qs, unquote
 
@@ -19,6 +19,18 @@ def allowed(p):
         rp = norm(r['path'])
         if p == rp or p.startswith(rp + os.sep): return True
     return False
+
+MPC_PATHS=[
+    r'C:\Program Files (x86)\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe',
+    r'C:\Program Files\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe',
+    r'C:\Program Files (x86)\K-Lite Codec Pack\MPC-HC\mpc-hc.exe',
+    r'C:\Program Files\MPC-HC\mpc-hc64.exe',
+    r'C:\Program Files (x86)\MPC-HC\mpc-hc.exe',
+]
+def find_player():
+    for p in MPC_PATHS:
+        if os.path.isfile(p): return p
+    return ''
 
 def sync(b): return (b[0]<<21)|(b[1]<<14)|(b[2]<<7)|b[3]
 def dec(b, enc):
@@ -144,10 +156,14 @@ VIDEO={'mp4','webm','m4v','mkv','avi','mov'}
 IMG={'jpg','jpeg','png','webp','gif','avif'}
 PICN=['cover.jpg','folder.jpg','front.jpg','album.jpg','poster.jpg','cover.png','folder.png','front.png','album.png','poster.png']
 def ext(n): return n.rsplit('.',1)[-1].lower()
+def strip_year(s):
+    return re.sub(r'\s*[\[(]\s*(?:19|20)\d{2}\s*[\])]\s*','',s).strip(' -–—_.')
 def folder_info(folder):
     m=re.match(r'^(.+?)\s*-\s*(\d{4})\s*-\s*(.+?)(?:\s*\([^)]*\))?\s*$',folder)
     if m: return {'artist':m.group(1).strip(),'year':int(m.group(2)),'album':m.group(3).strip()}
-    return {'artist':'','year':0,'album':folder}
+    m=re.search(r'[\[(]\s*((?:19|20)\d{2})\s*[\])]',folder)
+    if m: return {'artist':'','year':int(m.group(1)),'album':strip_year(folder)}
+    return {'artist':'','year':0,'album':strip_year(folder)}
 def find_pic(dirpath):
     try: names=os.listdir(dirpath)
     except Exception: return None
@@ -171,36 +187,42 @@ def scan_music(root):
             p=os.path.join(dirpath,fn); t=tags(p)
             rel=os.path.relpath(p,root); parts=rel.split(os.sep)
             fi=folder_info(parts[-2]) if len(parts)>=2 else {'artist':'','year':0,'album':''}
-            album=t.get('album') or fi['album'] or 'Без альбома'
-            year=t.get('year') or fi['year'] or 0
-            base=re.sub(r'[\\/](cd|disc|диск)\s*\d+$','',dirpath,flags=re.I)
-            key=(base,album.lower(),year)
-            b=buckets.setdefault(key,{'album':album,'year':year,'fi':fi,'dir':dirpath,'entries':[]})
+            base=re.sub(r'[\\/](?:cd|disc|диск)\s*\d+$','',dirpath,flags=re.I)
+            base=re.sub(r'[\\/]\d+$','',base)
+            key=base
+            b=buckets.setdefault(key,{'fi':fi,'dir':dirpath,'abase':base,'entries':[],'years':[]})
+            y=t.get('year') or 0
+            if y: b['years'].append(y)
             b['entries'].append((p,t))
     albums=[]
     for b in buckets.values():
-        counts={}; aa=''
-        for p,t in b['entries']:
-            if t.get('albumartist') and not aa: aa=t['albumartist']
-            a=t.get('artist') or ''
-            if a: counts[a]=counts.get(a,0)+1
+        year=b['fi'].get('year') or 0
+        if not year and b['years']: year=b['years'][0]
+        aa=os.path.basename(os.path.dirname(b['abase'])) or ''
         if not aa:
-            best=''; bn=-1
-            for a,n in counts.items():
-                if n>bn or (n==bn and len(a)<len(best)): best=a; bn=n
-            aa=best
-            if '&' in aa:
-                sh=[a for a in counts if len(a)<len(aa) and aa.startswith(a)]
-                if sh: aa=sh[0]
-            aa=aa or b['fi']['artist'] or 'Неизвестный артист'
+            counts={}
+            for p,t in b['entries']:
+                if t.get('albumartist') and not aa: aa=t['albumartist']
+                a=t.get('artist') or ''
+                if a: counts[a]=counts.get(a,0)+1
+            if not aa:
+                best=''; bn=-1
+                for a,n in counts.items():
+                    if n>bn or (n==bn and len(a)<len(best)): best=a; bn=n
+                aa=best
+                if '&' in aa:
+                    sh=[a for a in counts if len(a)<len(aa) and aa.startswith(a)]
+                    if sh: aa=sh[0]
+        aa=aa or 'Неизвестный артист'
+        title=b['fi'].get('album') or 'Без альбома'
         pic=find_pic(b['dir'])
         cover=pic if pic else (b['entries'][0][0] if b['entries'] else None)
         tracks=[]
         for p,t in sorted(b['entries'],key=lambda e:e[1].get('no',0)):
             tracks.append({'title':t.get('title') or re.sub(r'^\d+[\s._-]+','',os.path.splitext(os.path.basename(p))[0]),
                 'no':t.get('no',0),'dur':t.get('dur',0),'fmt':ext(p),'path':p,
-                'genre':t.get('genre',''),'year':b['year']})
-        albums.append({'artist':aa,'title':b['album'],'year':b['year'],
+                'genre':t.get('genre',''),'year':t.get('year') or year})
+        albums.append({'artist':aa,'title':title,'year':year,
             'genre':b['entries'][0][1].get('genre','') if b['entries'] else '',
             'cover':cover,'tracks':tracks})
     return {'albums':albums}
@@ -265,12 +287,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if p and os.path.isdir(p) and not any(norm(r['path'])==norm(p) for r in roots):
                     roots.append({'path':p,'kind':body.get('kind','music')})
             save_roots(roots); return self._json(roots)
+        if u.path=='/api/play':
+            ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
+            p=body.get('path','')
+            if not p or not os.path.isfile(p) or not allowed(p):
+                return self._json({'error':'Файл не найден или не разрешён: '+str(p)},403)
+            exe=body.get('exe') or find_player()
+            try:
+                if exe and os.path.isfile(exe):
+                    subprocess.Popen([exe, p, '/play'])
+                    return self._json({'ok':True,'player':'mpc'})
+                os.startfile(p)
+                return self._json({'ok':True,'player':'default'})
+            except Exception as e:
+                return self._json({'error':str(e)},500)
         if u.path=='/api/writetags':
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
             p=body.get('path',''); fmt=body.get('fmt',''); tags=body.get('tags') or {}
             if not p or not os.path.isfile(p) or not allowed(p):
                 return self._json({'error':'Путь не найден или не разрешён: '+str(p)},403)
-            if fmt not in ('mp3','flac'):
+            if fmt not in ('mp3','flac','m4a','mp4','aac'):
                 return self._json({'error':'Формат не поддерживается: '+str(fmt)},400)
             try:
                 tagwrite.write_tags(p, tags, fmt)
@@ -326,7 +362,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             with open(p,'rb') as f:
                 f.seek(start); left=end-start+1
                 while left>0:
-                    chunk=f.read(min(65536,left)); 
+                    chunk=f.read(min(65536,left));
                     if not chunk: break
                     self.wfile.write(chunk); left-=len(chunk)
             return
