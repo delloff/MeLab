@@ -206,7 +206,31 @@ def scan_music(root):
         dirs[:]=[d for d in dirs if not d.startswith('.')]
         for fn in files:
             if ext(fn) not in AUDIO: continue
-            p=os.path.join(dirpath,fn); t=tags(p)
+            p=os.path.join(dirpath,fn)
+            # ALAC m4a -> FLAC прямо в папке, потом удаляем исходник
+            if ext(fn) in ('m4a','mp4','aac') and FFMPEG and is_alac(p):
+                flac=os.path.splitext(p)[0]+'.flac'
+                try:
+                    if not os.path.isfile(flac):
+                        print('ALAC -> FLAC:', os.path.basename(p))
+                        r=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-y','-i',p,'-c:a','flac',flac],
+                                         capture_output=True,timeout=120)
+                        if r.returncode!=0:
+                            print('  ошибка конвертации, пропускаю:', r.stderr.decode('utf-8','ignore')[:200])
+                            continue
+                    if os.path.isfile(flac) and os.path.getsize(flac)>0:
+                        os.remove(p)
+                        print('  удалил m4a:', os.path.basename(p))
+                        p=flac
+                    else:
+                        continue
+                except Exception as e:
+                    print('  сбой конвертации:', e)
+                    continue
+            elif ext(fn) in ('m4a','mp4','aac') and not FFMPEG:
+                print('ALAC пропущен (нет ffmpeg):', fn)
+                continue
+            t=tags(p)
             rel=os.path.relpath(p,root); parts=rel.split(os.sep)
             fi=folder_info(parts[-2]) if len(parts)>=2 else {'artist':'','year':0,'album':''}
             base=re.sub(r'/\s*\d+$','',dirpath,flags=re.I)
@@ -311,28 +335,6 @@ def is_alac(path):
     _alac_memo[k]=found
     return found
 
-CACHE=os.path.join(os.getcwd(),'cache')
-_cache_locks={}
-def alac_cache(path):
-    import hashlib
-    key=hashlib.md5((path+str(os.path.getsize(path))+str(os.path.getmtime(path))).encode()).hexdigest()
-    dst=os.path.join(CACHE,key+'.flac')
-    if os.path.isfile(dst): return dst
-    if not FFMPEG: return None
-    lk=_cache_locks.setdefault(key,threading.Lock())
-    with lk:
-        if os.path.isfile(dst): return dst
-        os.makedirs(CACHE,exist_ok=True)
-        tmp=dst+'.part'
-        print('Конвертирую ALAC -> FLAC:', os.path.basename(path))
-        r=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-y','-i',path,'-c:a','flac','-f','flac',tmp],capture_output=True)
-        if r.returncode!=0 or not os.path.isfile(tmp):
-            print('Ошибка конвертации ALAC:', r.stderr.decode('utf-8','ignore')[:500])
-            return None
-        os.replace(tmp,dst)
-        print('ALAC -> FLAC готов:', os.path.basename(dst))
-        return dst
-
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map={**http.server.SimpleHTTPRequestHandler.extensions_map,
         '.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
@@ -413,9 +415,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if u.path=='/api/file':
             p=unquote(q.get('path',[''])[0])
             if not allowed(p) or not os.path.isfile(p): return self.send_error(404)
-            if ext(p) in ('m4a','aac','mp4') and is_alac(p):
-                c=alac_cache(p)
-                if c: p=c
             size=os.path.getsize(p); mime=mimetypes.guess_type(p)[0] or 'application/octet-stream'
             if ext(p)=='flac': mime='audio/flac'
             if ext(p) in ('m4a','aac','mp4'): mime='audio/mp4'

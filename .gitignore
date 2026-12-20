@@ -1,6 +1,6 @@
 python/
 roots.json
-cache/
+tools/
 __pycache__/
 *.pyc
 .vscode/
