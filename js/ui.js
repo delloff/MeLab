@@ -192,10 +192,10 @@ export const UI = {
     else if (page === 'music') html = this.pMusic();
     else if (page === 'artist') html = this.pArtist(id);
     else if (page === 'album') html = this.pAlbum(id);
-    else if (page === 'movies') { html = this.pMovies(); actions = `<button class="btn" data-act="movie-add">${I.plus} Фильм</button><button class="btn primary" data-act="folder-connect" data-kind="movies">${I.folder} Подключить папку</button>`; }
-    else if (page === 'photos') { html = this.pPhotos(); actions = `<button class="btn primary" data-act="folder-connect" data-kind="photos">${I.folder} Подключить папку</button>`; }
+    else if (page === 'movies') html = this.pMovies();
+    else if (page === 'photos') html = this.pPhotos();
     else if (page === 'photoalb') html = this.pPhotoAlb(id);
-    else if (page === 'games') { html = this.pGames(); actions = `<button class="btn" data-act="game-add">${I.plus} Игра</button><button class="btn primary" data-act="folder-connect" data-kind="games">${I.folder} Подключить папку</button>`; }
+    else if (page === 'games') html = this.pGames();
     else if (page === 'playlists') { html = this.pPlaylists(); actions = `<button class="btn primary" data-act="pl-create">${I.plus} Плейлист</button>`; }
     else if (page === 'playlist') html = this.pPlaylist(id);
     else if (page === 'tags') { html = this.pTags(); actions = `<button class="btn primary" data-act="tag-create">${I.plus} Тег</button>`; }
@@ -578,8 +578,6 @@ export const UI = {
         ${m.resume > 60 && !m.watched ? `<div class="card-progress" style="margin:12px 0"><i style="width:${pct}%"></i></div><div class="d-sub">Остановился на ${fmt(m.resume)}</div>` : ''}
         <div class="d-acts">
           <button class="btn primary" data-act="cine-open" data-id="${m.id}">${I.play} ${m.resume > 60 && !m.watched ? 'Продолжить' : 'Смотреть'}</button>
-          ${m.path ? `<button class="btn" data-act="movie-play" data-id="${m.id}">${I.film} Открыть в MPC-HC</button>` : ''}
-          <button class="btn" data-act="movie-watched" data-id="${m.id}">${I.check} ${m.watched ? 'Не просмотрен' : 'Просмотрен'}</button>
           <button class="btn" data-act="movie-edit" data-id="${m.id}">${I.edit}</button>
         </div>
         ${m.fid ? `<div class="d-kv"><span>Файл</span><b>${esc(m.title)}.${m.playable === false ? 'mkv' : 'mp4'}</b></div>
@@ -1044,7 +1042,7 @@ export const UI = {
         <div class="field"><label>Жанр</label><div class="field-with-check"><input id="ed-genre" value="${esc(t.genre || '')}"><label class="neon-radio-label"><input type="checkbox" id="ed-genre-all"><span class="neon-radio"></span><span class="neon-radio-text">весь альбом</span></label></div></div>
       </div>
       <div class="field"><label>Видео (ссылка YouTube)</label><input id="ed-video" value="${esc(t.video || '')}" placeholder="https://www.youtube.com/watch?v=…"></div>
-      <div class="field"><label>Альбом</label><input id="ed-album" value="${esc(al?.title || '')}"></div>
+      <div class="field"><label>Альбом</label><div class="field-with-check"><input id="ed-album" value="${esc(al?.title || '')}"><label class="neon-radio-label"><input type="checkbox" id="ed-album-all"><span class="neon-radio"></span><span class="neon-radio-text">весь альбом</span></label></div></div>
       <div class="field"><label>Исполнитель</label><input id="ed-artist" value="${esc(ar?.name || '')}"></div>
       ${canWrite ? `<label class="neon-radio-label" style="margin-top:8px"><input type="checkbox" id="ed-write" checked><span class="neon-radio"></span><span class="neon-radio-text">Записать теги в файл ${t.fmt.toUpperCase()}</span></label>
       <div class="p-sub" style="margin-top:4px;color:var(--muted)">При сохранении обновится и база, и сам файл на диске.</div>` :
@@ -1065,7 +1063,8 @@ export const UI = {
       if (ar && newArtist && newArtist !== ar.name) renameArtist(ar.id, newArtist);
       const yearAll = $('#ed-year-all').checked;
       const genreAll = $('#ed-genre-all').checked;
-      if (yearAll || genreAll) {
+      const albumAll = $('#ed-album-all').checked;
+      if (yearAll || genreAll || albumAll) {
         const siblings = DB.tracks.filter(x => x.album === t.album && x.id !== t.id);
         for (const tr of siblings) {
           const p = {};
@@ -1082,6 +1081,7 @@ export const UI = {
               const wp = { title: tr.title, no: tr.no, album: trAl?.title || '', artist: trAr?.name || '' };
               if (yearAll) wp.year = newYear; else wp.year = tr.year;
               if (genreAll) wp.genre = newGenre; else wp.genre = tr.genre;
+              if (albumAll && newAlbum) wp.album = newAlbum;
               try { await Files.writeTags(tr.fid, wp); ok++ } catch {}
             }
             if (ok) this.toast(`Применено к ${ok} трекам альбома`, 'ok');
@@ -1382,15 +1382,14 @@ export const UI = {
         case 'movie-edit': stop(); this.movieModal(byId('movies', id)); break;
         case 'movie-del': stop(); this.confirm('Удалить фильм из библиотеки?', () =>
           this.undoable('Фильм удалён', () => { delMovie(id); this.closeDrawer() })); break;
-        case 'movie-watched': stop(); { const m = byId('movies', id); updMovie(id, { watched: !m.watched, resume: m.watched ? m.resume : 0 }); this.drawer('movie', id); break }
-        case 'movie-play': { stop(); const m = byId('movies', id);
-          if (!m || !m.path) { this.toast('Файл не найден — синхронизируй папку', 'err'); break }
-          fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: m.path, exe: DB.settings.mpcExe || '' }) })
-            .then(r => r.json())
-            .then(d => this.toast(d.ok ? 'Открыто: ' + (d.player === 'mpc' ? 'MPC-HC' : 'системный плеер') : 'Не удалось: ' + (d.error || ''), d.ok ? 'ok' : 'err'))
-            .catch(() => this.toast('Сервер не отвечает. Запусти start.bat', 'err'));
-          break }
-        case 'cine-open': stop(); this.closeDrawer(); this.openCine(id); break;
+        case 'cine-open': { stop(); this.closeDrawer(); const m = byId('movies', id);
+          if (m && m.playable === false && m.path) {
+            fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: m.path, exe: DB.settings.mpcExe || '' }) })
+              .then(r => r.json())
+              .then(d => this.toast(d.ok ? 'Открыто: ' + (d.player === 'mpc' ? 'MPC-HC' : 'системный плеер') : 'Не удалось: ' + (d.error || ''), d.ok ? 'ok' : 'err'))
+              .catch(() => this.toast('Сервер не отвечает. Запусти start.bat', 'err'));
+            break }
+          this.openCine(id); break }
         case 'cine-close': stop(); this.closeCine(); break;
         case 'cine-toggle': stop(); if (!this.cine) break;
           if (this.cine.m.src === 'file') { const v = $('#cine-video'); v.paused ? v.play() : v.pause() }

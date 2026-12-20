@@ -240,6 +240,11 @@ def scan_music(root):
             y=t.get('year') or 0
             if y: b['years'].append(y)
             b['entries'].append((p,t))
+    parent_pics={}
+    def parent_pic(base):
+        par=os.path.dirname(base)
+        if par not in parent_pics: parent_pics[par]=find_pic(par)
+        return parent_pics[par]
     albums=[]
     for b in buckets.values():
         year=b['fi'].get('year') or 0
@@ -261,6 +266,7 @@ def scan_music(root):
                     if sh: aa=sh[0]
         aa=aa or 'Неизвестный артист'
         title=b['fi'].get('album') or 'Без альбома'
+        apic=parent_pic(b['abase'])
         pic=find_pic(b['dir'])
         cover=pic if pic else (b['entries'][0][0] if b['entries'] else None)
         tracks=[]
@@ -270,7 +276,7 @@ def scan_music(root):
                 'genre':t.get('genre',''),'year':t.get('year') or year})
         albums.append({'artist':aa,'title':title,'year':year,
             'genre':b['entries'][0][1].get('genre','') if b['entries'] else '',
-            'cover':cover,'tracks':tracks})
+            'cover':cover,'artist_cover':apic,'tracks':tracks})
     return {'albums':albums}
 
 def scan_movies(root):
