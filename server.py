@@ -101,10 +101,32 @@ def flac_tags(path):
     except Exception: pass
     return out
 
+def m4a_tags(path):
+    out={}
+    try:
+        from mutagen.mp4 import MP4
+        a=MP4(path)
+        out['dur']=int(a.info.length)
+        tg=a.tags or {}
+        def g(k):
+            v=tg.get(k)
+            return str(v[0]) if v else ''
+        if g('\xa9nam'): out['title']=g('\xa9nam')
+        if g('\xa9ART'): out['artist']=g('\xa9ART')
+        if g('aART'): out['albumartist']=g('aART')
+        if g('\xa9alb'): out['album']=g('\xa9alb')
+        if g('\xa9gen'): out['genre']=g('\xa9gen')
+        if tg.get('trkn'): out['no']=int(tg['trkn'][0][0])
+        y=g('\xa9day')
+        if y: out['year']=int(re.sub(r'\D.*','',y) or 0)
+    except Exception: pass
+    return out
+
 def tags(path):
     e=path.lower().rsplit('.',1)[-1]
     if e=='mp3': return mp3_tags(path)
     if e=='flac': return flac_tags(path)
+    if e in ('m4a','mp4','aac'): return m4a_tags(path)
     return {}
 
 def extract_cover(path):
@@ -187,8 +209,8 @@ def scan_music(root):
             p=os.path.join(dirpath,fn); t=tags(p)
             rel=os.path.relpath(p,root); parts=rel.split(os.sep)
             fi=folder_info(parts[-2]) if len(parts)>=2 else {'artist':'','year':0,'album':''}
-            base=re.sub(r'[\\/](?:cd|disc|диск)\s*\d+$','',dirpath,flags=re.I)
-            base=re.sub(r'[\\/]\d+$','',base)
+            base=re.sub(r'/\s*\d+$','',dirpath,flags=re.I)
+            base=re.sub(r'[/]\d+$','',base)
             key=base
             b=buckets.setdefault(key,{'fi':fi,'dir':dirpath,'abase':base,'entries':[],'years':[]})
             y=t.get('year') or 0
@@ -266,10 +288,56 @@ def scan_games(root):
             out.append({'title':entry.name,'exe':best.path,'cover':find_pic(entry.path)})
     return {'games':out}
 
+# --- ffmpeg + конвертация ALAC в FLAC для проигрывания в браузере ---
+FFMPEG=''
+for cand in (os.path.join(os.getcwd(),'ffmpeg.exe'), os.path.join(os.getcwd(),'tools','ffmpeg.exe')):
+    if os.path.isfile(cand): FFMPEG=cand
+if not FFMPEG:
+    import shutil
+    FFMPEG=shutil.which('ffmpeg') or ''
+
+_alac_memo={}
+def is_alac(path):
+    k=(path,os.path.getmtime(path))
+    if k in _alac_memo: return _alac_memo[k]
+    found=False
+    try:
+        with open(path,'rb') as f:
+            while True:
+                b=f.read(1<<20)
+                if not b: break
+                if b'alac' in b: found=True; break
+    except Exception: pass
+    _alac_memo[k]=found
+    return found
+
+CACHE=os.path.join(os.getcwd(),'cache')
+_cache_locks={}
+def alac_cache(path):
+    import hashlib
+    key=hashlib.md5((path+str(os.path.getsize(path))+str(os.path.getmtime(path))).encode()).hexdigest()
+    dst=os.path.join(CACHE,key+'.flac')
+    if os.path.isfile(dst): return dst
+    if not FFMPEG: return None
+    lk=_cache_locks.setdefault(key,threading.Lock())
+    with lk:
+        if os.path.isfile(dst): return dst
+        os.makedirs(CACHE,exist_ok=True)
+        tmp=dst+'.part'
+        print('Конвертирую ALAC -> FLAC:', os.path.basename(path))
+        r=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-y','-i',path,'-c:a','flac','-f','flac',tmp],capture_output=True)
+        if r.returncode!=0 or not os.path.isfile(tmp):
+            print('Ошибка конвертации ALAC:', r.stderr.decode('utf-8','ignore')[:500])
+            return None
+        os.replace(tmp,dst)
+        print('ALAC -> FLAC готов:', os.path.basename(dst))
+        return dst
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map={**http.server.SimpleHTTPRequestHandler.extensions_map,
         '.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
-        '.flac':'audio/flac','.mp3':'audio/mpeg','.mp4':'video/mp4','.webm':'video/webm'}
+        '.flac':'audio/flac','.mp3':'audio/mpeg','.m4a':'audio/mp4','.aac':'audio/mp4',
+        '.opus':'audio/ogg','.wav':'audio/wav','.mp4':'video/mp4','.webm':'video/webm'}
     def log_message(self,*a): pass
     def _json(self,obj,code=200):
         b=json.dumps(obj,ensure_ascii=False).encode('utf-8')
@@ -345,8 +413,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if u.path=='/api/file':
             p=unquote(q.get('path',[''])[0])
             if not allowed(p) or not os.path.isfile(p): return self.send_error(404)
+            if ext(p) in ('m4a','aac','mp4') and is_alac(p):
+                c=alac_cache(p)
+                if c: p=c
             size=os.path.getsize(p); mime=mimetypes.guess_type(p)[0] or 'application/octet-stream'
             if ext(p)=='flac': mime='audio/flac'
+            if ext(p) in ('m4a','aac','mp4'): mime='audio/mp4'
+            if ext(p)=='opus': mime='audio/ogg'
+            if ext(p)=='wav': mime='audio/wav'
             rng=self.headers.get('Range')
             start,end=0,size-1
             if rng:
@@ -373,6 +447,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address=True; daemon_threads=True
 
+print('FFmpeg:', FFMPEG or 'НЕ НАЙДЕН — положи ffmpeg.exe в MeLab\\tools\\ffmpeg.exe')
 port=8765
 for p in range(8765,8785):
     try: httpd=Server(('127.0.0.1',p),Handler); port=p; break

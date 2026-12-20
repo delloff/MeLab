@@ -102,7 +102,7 @@ export const Player = {
     this._vol = DB.settings.vol ?? .8; this._muted = !!DB.settings.muted;
     this.el = new Audio(); this.el.preload = 'metadata'; this.el.crossOrigin = 'anonymous';
     this.el.addEventListener('ended', () => this.next());
-    this.el.addEventListener('error', () => { if (this.current?.src === 'file') Bus.emit('toast', { msg: 'Не удалось воспроизвести файл', type: 'err' }) });
+    this.el.addEventListener('error', () => { if (this.current?.src === 'file') this.fileFail() });
   },
   ensure(){
     if (!this.ctx) {
@@ -132,7 +132,7 @@ export const Player = {
     if (t.src === 'file') {
       if (!Files.ready(t.fid)) { this.playing = false; Bus.emit('toast', { msg: 'Нужно восстановить доступ к папке в Настройках', type: 'err' }); Bus.emit('goto', '#/settings'); return }
       try { const url = await Files.url(t.fid); this.el.src = url; await this.el.play() }
-      catch { this.playing = false; Bus.emit('toast', { msg: 'Файл недоступен', type: 'err' }) }
+      catch { this.playing = false; this.fileFail() }
     } else {
       this.el.pause(); this.el.removeAttribute('src');
       this.gen = new GenTrack(t.seed, t.genre, t.dur);
@@ -196,6 +196,16 @@ export const Player = {
     navigator.mediaSession.setActionHandler('pause', () => this.pause());
     navigator.mediaSession.setActionHandler('previoustrack', () => this.prev());
     navigator.mediaSession.setActionHandler('nexttrack', () => this.next());
+  },
+  fileFail(){
+    const t = this.current; const p = t && Files.serverPaths.get(t.fid);
+    Bus.emit('toast', { msg: 'Браузер не смог воспроизвести файл (кодек не поддерживается). Можно открыть во внешнем плеере.', type: 'err',
+      action: p ? { label: 'Открыть в MPC-HC', fn: () => {
+        fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p }) })
+          .then(r => r.json())
+          .then(d => Bus.emit('toast', { msg: d.ok ? 'Запущено во внешнем плеере' : 'Не удалось запустить: ' + (d.error || ''), type: d.ok ? 'ok' : 'err' }))
+          .catch(() => Bus.emit('toast', { msg: 'Сервер не отвечает. Запусти start.bat', type: 'err' }));
+      } } : null });
   },
   // фоновая музыка для кино-режима
   startScore(seed){ this.ensure(); this.stopScore();
