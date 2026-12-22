@@ -216,7 +216,7 @@ export const UI = {
     let ss = $('#side-stat');
     if (!ss) { ss = document.createElement('div'); ss.id = 'side-stat'; const sfs = document.querySelectorAll('.side-foot'); const last = sfs[sfs.length - 1]; if (last && last.parentNode) last.parentNode.insertBefore(ss, last); else { const host = document.getElementById('sidebar') || document.querySelector('aside'); if (host) host.appendChild(ss) } }
     document.querySelectorAll('.side-foot').forEach((el, i, arr) => { if (el.id === 'side-foot' && i < arr.length - 1) el.remove() });
-    let ss = document.getElementById('side-stat');
+    ss = document.getElementById('side-stat');
     if (!ss) { ss = document.createElement('div'); ss.id = 'side-stat'; ss.className = 'side-stat'; const sb = document.getElementById('sidebar') || document.querySelector('aside'); const sfs = document.querySelectorAll('.side-foot'); const last = sfs[sfs.length - 1]; if (sb) { if (last) sb.insertBefore(ss, last); else sb.appendChild(ss) } }
     ss.innerHTML = `<b>${DB.tracks.length}</b> треков · <b>${DB.albums.length}</b> альбомов<br><b>${DB.movies.length}</b> фильмов · <b>${DB.games.length}</b> игр<br><b>${Math.round(h)}</b> ч музыки`;
   },
