@@ -3,7 +3,7 @@ import { DB, save, Bus, esc, fmt, hrs, uid, byId, artistOf, albumOf, rating, rat
   addTag, renameTag, mergeTag, delTag, tagCount, createPl, delPl, addToPl, reorderPl, removeFromPl, plTracks, plName,
   renameAlbum, renameArtist, patchTrack,
   toggleFav, addGame, updGame, delGame, addMovie, updMovie, delMovie, delAlbum, delPhoto, startSession, stopSession,
-  snap, restore } from './store.js';
+  snap, restore, resetLibrary } from './store.js';
 import { Covers } from './covers.js';
 import { Player } from './audio.js';
 import { Files } from './files.js';
@@ -49,6 +49,7 @@ export const UI = {
     this.bindGlobal();
     Bus.on('change', () => this.render());
     Bus.on('track', () => this.updatePlayer());
+    Bus.on('track', () => this.updateQuality());
     Bus.on('queue', () => { this.renderQueue(); this.updatePlayer() });
     Bus.on('vol', () => this.updateVol());
     Bus.on('toast', d => this.toast(d.msg, d.type, d.action));
@@ -56,7 +57,7 @@ export const UI = {
     Bus.on('durations', () => { if (this.route.startsWith('/album') || this.route.startsWith('/playlist')) this.render() });
     window.addEventListener('hashchange', () => this.go(location.hash || '#/'));
     this.go(location.hash || '#/');
-    this.updatePlayer(); this.updateVol();
+    this.updatePlayer(); this.updateVol(); this.updateQuality();
   },
   go(h){
     this.route = h.replace(/^#/, '') || '/';
@@ -131,7 +132,7 @@ export const UI = {
         ${opts.drag ? `draggable="true" data-drag="${opts.drag}" data-idx="${i}"` : ''}>
       <span class="t-no">${cur && Player.playing ? '<span class="eq"><i></i><i></i><i></i></span>' : (opts.seq ? i + 1 : (t.no || i + 1))}</span>
       <input type="checkbox" class="t-check" data-sel="${t.id}" ${this.sel.has(t.id) ? 'checked' : ''}>
-      <div class="t-title">${esc(t.title)}<small>${esc(ar?.name || '')}${opts.showAlbum ? ' · ' + esc(al?.title || '') : ''}</small></div>
+      <div class="t-title"><span class="t-line"><span class="t-name">${esc(t.title)}</span><button class="t-copy" data-act="copy-track" data-id="${t.id}" title="Скопировать название и исполнителя">${I.copy}</button></span><small>${esc(ar?.name || '')}${opts.showAlbum ? ' · ' + esc(al?.title || '') : ''}</small></div>
       <span class="t-rate" title="Моя оценка трека (клик по своей оценке — сброс)"><span class="t-video-slot">${t.video ? `<button class="t-video" data-act="track-video" data-id="${t.id}" title="Смотреть клип">${I.yt}</button>` : ''}</span>${Array.from({ length: 10 }, (_, k) => { const r = rating(t.id); return `<button class="${k < r ? 'lit' : ''}" data-act="rate" data-id="${t.id}" data-n="${k + 1}"></button>` }).join('')}<b>${rating(t.id) || ''}</b></span>
       <span class="t-fmt">${esc((t.fmt || '').toUpperCase())}</span>
       <span class="t-dur">${t.dur ? fmt(t.dur) : '—:—'}</span>
@@ -215,6 +216,16 @@ export const UI = {
     $('#side-stat').innerHTML = `<b>${DB.tracks.length}</b> треков · <b>${DB.albums.length}</b> альбомов<br><b>${DB.movies.length}</b> фильмов · <b>${DB.games.length}</b> игр<br><b>${Math.round(h)}</b> ч музыки`;
   },
   fval(key, def){ return this.f[key] ?? def },
+  updateQuality(){
+    const t = Player.current, el = $('#pb-quality');
+    if (!el) return;
+    if (!t) { el.classList.add('hidden'); return }
+    const br = t.bitrate || (t.fmt === 'flac' ? 985 : t.fmt === 'm4a' ? 256 : 320);
+    const sr = t.srate || 44100;
+    $('#pb-q-text').textContent = br + ' kbps • ' + (sr / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz';
+    el.classList.remove('hidden');
+    el.classList.toggle('flow', Player.playing);
+  },
   pOverview(){
     const hour = new Date().getHours();
     const greet = hour < 6 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
@@ -1269,6 +1280,16 @@ export const UI = {
       const t = e.target.closest('[data-act]');
       // чекбоксы выбора не должны запускать трек
       if (e.target.matches('[data-sel]')) return;
+      // зона оценок: промах мимо прямоугольников не запускает трек
+      const rz = e.target.closest('.t-rate');
+      if (rz && (!t || !rz.contains(t))) return;
+      if (t && t.dataset.act === 'play-track') {
+        const cell = t.querySelector('.t-rate');
+        if (cell) {
+          const cr = cell.getBoundingClientRect(), rr = t.getBoundingClientRect();
+          if (e.clientX >= cr.left && e.clientX <= cr.right && e.clientY >= rr.top && e.clientY <= rr.bottom) return;
+        }
+      }
       if (!t) { if (!e.target.closest('.omni')) $('#omni-results').classList.remove('open'); return }
       const act = t.dataset.act, id = t.dataset.id;
       const stop = () => { e.stopPropagation(); e.preventDefault() };
@@ -1376,6 +1397,11 @@ export const UI = {
         case 'game-edit': stop(); this.gameModal(byId('games', id)); break;
         case 'game-del': stop(); this.confirm('Удалить игру из библиотеки?', () =>
           this.undoable('Игра удалена', () => delGame(id))); break;
+        case 'copy-track': { stop(); const tr = byId('tracks', id); if (!tr) break;
+          const al = albumOf(tr), ar = al && artistOf(al);
+          const txt = tr.title + ' — ' + (ar?.name || '');
+          navigator.clipboard.writeText(txt).then(() => this.toast('Скопировано: ' + txt, 'ok')).catch(() => this.toast('Не удалось скопировать', 'err'));
+          break }
         case 'copy-exe': stop(); navigator.clipboard.writeText(byId('games', id).exe || '').then(() => this.toast('Путь скопирован', 'ok')); break;
         case 'copy-path': stop(); navigator.clipboard.writeText(byId('movies', id).path || byId('movies', id).title || '').then(() => this.toast('Путь скопирован — вставь в MPC-HC (Ctrl+O)', 'ok')); break;
         case 'movie-add': stop(); this.movieModal(); break;
@@ -1438,7 +1464,7 @@ export const UI = {
           setTimeout(() => URL.revokeObjectURL(a.href), 5000); this.toast('Экспорт сохранён', 'ok'); break }
         case 'data-import': stop(); $('#importfile').click(); break;
         case 'data-reset': stop(); this.confirm('Сбросить всё к демо-библиотеке?', () =>
-          this.undoable('Сброс выполнен', () => { localStorage.removeItem('melab.db.v1'); location.reload() })); break;
+          this.undoable('Сброс выполнен', () => { resetLibrary(); location.reload() })); break;
         case 'cover-pick': stop(); this.coverPickId = id; $('#coverfile').click(); break;
       }
     });
@@ -1482,10 +1508,12 @@ export const UI = {
         el.value = ''; this.closeDrawer(); return }
       if (el.id === 'importfile' && el.files[0]) {
         const f = el.files[0]; const rd = new FileReader();
-        rd.onload = () => { try { const data = JSON.parse(rd.result);
-          if (data.v !== 1) throw 0; const s = snap();
-          localStorage.setItem('melab.db.v1', JSON.stringify(data)); location.reload();
-        } catch { this.toast('Неверный файл бэкапа', 'err') } };
+        rd.onload = async () => { try { const data = JSON.parse(rd.result);
+          if (data.v !== 1) throw 0;
+          const res = await fetch('/api/db', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+          if (!res.ok) throw 0;
+          location.reload();
+        } catch { this.toast('Неверный файл бэкапа или сервер не отвечает', 'err') } };
         rd.readAsText(f); el.value = ''; return }
     });
     // drag & drop: очередь, плейлисты, обложки

@@ -1,25 +1,32 @@
 // MeLab — хранилище: localStorage + операции + undo.
 import { buildSeed } from './data.js';
-const KEY = 'melab.db.v1';
 export let DB;
 const listeners = {};
 export const Bus = {
   on(e, f){ (listeners[e] = listeners[e] || []).push(f) },
   emit(e, d){ (listeners[e] || []).forEach(f => { try { f(d) } catch (err) { console.error(err) } }) },
 };
-let saveT;
-export function save(){ clearTimeout(saveT); saveT = setTimeout(() => {
-  try { localStorage.setItem(KEY, JSON.stringify(DB)) } catch (e) { console.warn('save', e) }
+let saveT, dbReady = false;
+export function save(){ if (!dbReady) return; clearTimeout(saveT); saveT = setTimeout(() => {
+  fetch('/api/db', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DB) })
+    .catch(e => console.warn('save server', e));
 }, 250)}
-export function initStore(){
-  try { const raw = localStorage.getItem(KEY); DB = raw ? JSON.parse(raw) : buildSeed();
-    if (!DB || DB.v !== 1) DB = buildSeed();
-  } catch { DB = buildSeed() }
+export async function initStore(){
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 4000);
+  let res;
+  try { res = await fetch('/api/db', { signal: ctrl.signal }); clearTimeout(to); }
+  catch (e) { clearTimeout(to); throw new Error('Нет связи с сервером MeLab. Запусти start.bat и обнови вкладку.'); }
+  if (!res.ok) throw new Error('Сервер не отдал библиотеку (код ' + res.status + ')');
+  const j = await res.json();
+  DB = (j && j.v === 1) ? j : buildSeed();
   DB.favs = DB.favs || {}; DB.plays = DB.plays || {}; DB.added = DB.added || {}; DB.ratings = DB.ratings || {};
   DB.settings = Object.assign({ vol: .8, muted: false, roots: [], mpcPort: 13579 }, DB.settings);
   normalizeLibrary();
+  if (!DB.settings.mirrorCleaned) { try { localStorage.removeItem('melab.db.v1') } catch {}; DB.settings.mirrorCleaned = true }
+  dbReady = true;
   save();
 }
+export function resetLibrary(){ DB = buildSeed(); save(); }
 export const uid = p => p + Math.random().toString(36).slice(2, 9);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;

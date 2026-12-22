@@ -201,6 +201,12 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .trow .t-check{width:16px;height:16px;accent-color:var(--violet);cursor:pointer}
 .t-title{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .t-title small{display:block;color:var(--dim);font-size:11.5px;font-weight:500}
+.t-line{display:flex;align-items:center;gap:6px;min-width:0}
+.t-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
+.t-copy{flex:none;width:20px;height:20px;border-radius:6px;display:inline-grid;place-items:center;color:var(--dim);transition:.15s}
+.t-copy svg{width:12px;height:12px}
+.t-copy:hover{color:var(--violet2);background:rgba(139,92,246,.16)}
+.t-copy:active{transform:scale(.9)}
 .t-dur{font-family:var(--mono);font-size:12px;color:var(--muted)}
 .t-fmt{font-size:9.5px;font-weight:800;letter-spacing:1px;color:var(--cyan);border:1px solid rgba(34,211,238,.35);padding:2px 7px;border-radius:6px}
 .t-acts{display:flex;gap:4px;opacity:0;transition:.15s}
@@ -273,8 +279,13 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .pb-track img{width:54px;height:54px;border-radius:10px;object-fit:cover;border:1px solid var(--line2);box-shadow:0 0 16px rgba(139,92,246,.3)}
 #playerbar.idle .pb-track img{opacity:.35}
 .pb-meta{min-width:0}
-#pb-title{font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#pb-artist{color:var(--muted);font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pb-title{font-weight:800;font-size:14px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pb-artist{color:var(--muted);font-size:12px;line-height:1.15;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pb-quality{pointer-events:none;display:inline-flex;align-items:center;margin-top:3px;padding:2px 0;border-radius:0;border:none;background:transparent;font-variant-numeric:tabular-nums;box-shadow:none}
+.pb-quality span{font-family:var(--mono);font-size:11px;line-height:1.1;font-weight:700;letter-spacing:.3px;white-space:nowrap;background:linear-gradient(90deg,#ff9933,#f0429c,#8b5cf6,#22d3ee,#ff9933);background-size:200% auto;-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;animation:qtext 4s linear infinite}
+.pb-quality:not(.flow){opacity:.55;box-shadow:none}
+.pb-quality:not(.flow) span{animation-play-state:paused}
+@keyframes qtext{from{background-position:0% center}to{background-position:200% center}}
 .pb-center{display:flex;flex-direction:column;gap:7px;align-items:center}
 .pb-buttons{display:flex;align-items:center;gap:8px}
 .pbtn{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--muted);transition:.15s;position:relative}
@@ -454,7 +465,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 }
 
 /* --- оценка трека в списке --- */
-.t-rate{display:flex;align-items:center;gap:3px;flex:none}
+.t-rate{display:flex;align-items:center;gap:3px;flex:none;align-self:stretch}
 .t-rate button:not(.t-video){width:14px;height:9px;border-radius:3px;background:var(--surface2);border:1px solid var(--line);transition:.12s;padding:0}
 .t-rate button:not(.t-video):hover{border-color:var(--amber);transform:scaleY(1.3)}
 .t-rate button.lit{background:linear-gradient(180deg,var(--amber),#d97706);border-color:var(--amber);box-shadow:0 0 6px rgba(255,176,32,.4)}

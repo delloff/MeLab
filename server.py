@@ -5,6 +5,16 @@ from urllib.parse import urlparse, parse_qs, unquote
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 ROOTS_FILE = 'roots.json'
+LIB_FILE = 'library.json'
+COVERS = os.path.join(os.getcwd(),'covers')
+def load_lib():
+    try:
+        with open(LIB_FILE,'r',encoding='utf-8') as f: return json.load(f)
+    except Exception: return None
+def save_lib(obj):
+    tmp = LIB_FILE + '.tmp'
+    with open(tmp,'w',encoding='utf-8') as f: json.dump(obj,f,ensure_ascii=False)
+    os.replace(tmp,LIB_FILE)
 
 def load_roots():
     try:
@@ -122,12 +132,34 @@ def m4a_tags(path):
     except Exception: pass
     return out
 
+def audio_info(path):
+    out={}
+    try:
+        e=path.lower().rsplit('.',1)[-1]
+        if e=='mp3':
+            from mutagen.mp3 import MP3
+            i=MP3(path).info
+            out['bitrate']=int((i.bitrate or 0)/1000); out['srate']=int(i.sample_rate or 0)
+        elif e=='flac':
+            from mutagen.flac import FLAC
+            i=FLAC(path).info
+            br=getattr(i,'bitrate',0) or (os.path.getsize(path)*8/(i.length or 1)/1000)
+            out['bitrate']=int(br); out['srate']=int(i.sample_rate or 0)
+        elif e in ('m4a','mp4','aac'):
+            from mutagen.mp4 import MP4
+            i=MP4(path).info
+            out['bitrate']=int((i.bitrate or 0)/1000); out['srate']=int(i.sample_rate or 0)
+    except Exception: pass
+    return out
+
 def tags(path):
     e=path.lower().rsplit('.',1)[-1]
-    if e=='mp3': return mp3_tags(path)
-    if e=='flac': return flac_tags(path)
-    if e in ('m4a','mp4','aac'): return m4a_tags(path)
-    return {}
+    if e=='mp3': out=mp3_tags(path)
+    elif e=='flac': out=flac_tags(path)
+    elif e in ('m4a','mp4','aac'): out=m4a_tags(path)
+    else: return {}
+    out.update(audio_info(path))
+    return out
 
 def extract_cover(path):
     e=path.lower().rsplit('.',1)[-1]
@@ -273,7 +305,8 @@ def scan_music(root):
         for p,t in sorted(b['entries'],key=lambda e:e[1].get('no',0)):
             tracks.append({'title':t.get('title') or re.sub(r'^\d+[\s._-]+','',os.path.splitext(os.path.basename(p))[0]),
                 'no':t.get('no',0),'dur':t.get('dur',0),'fmt':ext(p),'path':p,
-                'genre':t.get('genre',''),'year':t.get('year') or year})
+                'genre':t.get('genre',''),'year':t.get('year') or year,
+                'bitrate':t.get('bitrate',0),'srate':t.get('srate',0)})
         albums.append({'artist':aa,'title':title,'year':year,
             'genre':b['entries'][0][1].get('genre','') if b['entries'] else '',
             'cover':cover,'artist_cover':apic,'tracks':tracks})
@@ -352,7 +385,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(code); self.send_header('Content-Type','application/json; charset=utf-8')
         self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
-        u=urlparse(self.path)
+        u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path=='/api/coverput':
+            cid=re.sub(r'[^A-Za-z0-9_-]','',q.get('id',[''])[0])
+            if not cid: return self._json({'error':'bad id'},400)
+            ln=int(self.headers.get('Content-Length',0)); data=self.rfile.read(ln)
+            if not data: return self._json({'error':'empty'},400)
+            ct=self.headers.get('Content-Type','image/jpeg')
+            extmap={'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/gif':'.gif','image/avif':'.avif'}
+            e=extmap.get(ct,'.jpg')
+            os.makedirs(COVERS,exist_ok=True)
+            for f in os.listdir(COVERS):
+                if os.path.splitext(f)[0]==cid: os.remove(os.path.join(COVERS,f))
+            with open(os.path.join(COVERS,cid+e),'wb') as f: f.write(data)
+            return self._json({'ok':True,'url':'/api/coverfile?id='+cid})
+        if u.path=='/api/coverdel':
+            cid=re.sub(r'[^A-Za-z0-9_-]','',q.get('id',[''])[0])
+            if os.path.isdir(COVERS):
+                for f in os.listdir(COVERS):
+                    if os.path.splitext(f)[0]==cid: os.remove(os.path.join(COVERS,f))
+            return self._json({'ok':True})
+        if u.path=='/api/db':
+            ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
+            if not isinstance(body,dict) or body.get('v')!=1: return self._json({'error':'bad db'},400)
+            try: save_lib(body); return self._json({'ok':True})
+            except Exception as e: return self._json({'error':str(e)},500)
         if u.path=='/api/roots':
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
             roots=load_roots()
@@ -398,6 +455,37 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self._json({'error':'bad'},400)
     def do_GET(self):
         u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path=='/api/version':
+            info={'version':'1.0','build':0,'hash':'','dirty':False,'mode':'portable · local'}
+            try:
+                n=subprocess.run(['git','rev-list','--count','HEAD'],capture_output=True,text=True,timeout=5).stdout.strip()
+                h=subprocess.run(['git','rev-parse','--short','HEAD'],capture_output=True,text=True,timeout=5).stdout.strip()
+                d=subprocess.run(['git','status','--porcelain'],capture_output=True,text=True,timeout=5).stdout.strip()
+                if n.isdigit(): info['build']=int(n)
+                if h: info['hash']=h
+                info['dirty']=bool(d)
+            except Exception: pass
+            return self._json(info)
+        if u.path=='/api/db': return self._json(load_lib() or {})
+        if u.path=='/api/coverlist':
+            out={}
+            if os.path.isdir(COVERS):
+                for f in os.listdir(COVERS):
+                    cid=os.path.splitext(f)[0]
+                    out[cid]='/api/coverfile?id='+cid
+            return self._json(out)
+        if u.path=='/api/coverfile':
+            cid=re.sub(r'[^A-Za-z0-9_-]','',q.get('id',[''])[0])
+            hit=None
+            if os.path.isdir(COVERS):
+                for f in os.listdir(COVERS):
+                    if os.path.splitext(f)[0]==cid: hit=os.path.join(COVERS,f); break
+            if not hit: return self.send_error(404)
+            mime=mimetypes.guess_type(hit)[0] or 'image/jpeg'
+            data=open(hit,'rb').read()
+            self.send_response(200); self.send_header('Content-Type',mime)
+            self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store')
+            self.end_headers(); self.wfile.write(data); return
         if u.path=='/api/roots': return self._json(load_roots())
         if u.path=='/api/scan':
             p=unquote(q.get('path',[''])[0]); kind=q.get('kind',['music'])[0]

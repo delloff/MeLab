@@ -1,6 +1,8 @@
 // MeLab — стартовые данные. Реальные папки подключаются в Настройках.
 const T = (id, album, artist, title, no, dur, seed, genre, year, fmt) =>
-  ({ id, album, artist, title, no, dur, seed, genre, year, fmt, src: 'demo' });
+  ({ id, album, artist, title, no, dur, seed, genre, year, fmt, src: 'demo',
+     bitrate: fmt === 'flac' ? 900 + (seed % 180) : [320, 256, 192][seed % 3],
+     srate: seed % 7 === 0 ? 48000 : 44100 });
 
 export function buildSeed() {
   const now = Date.now(), day = 864e5;

@@ -28,7 +28,7 @@
       <a href="#/tags" data-nav="/tags"><svg viewBox="0 0 24 24"><path d="M20.6 13.4L11 3H4v7l9.6 10.4a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8z"/><circle cx="7.5" cy="7.5" r="1"/></svg><span>Теги</span></a>
       <a href="#/settings" data-nav="/settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5h.1a1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg><span>Настройки</span></a>
     </nav>
-    <div class="side-foot">
+    <div class="side-foot" id="side-foot">
       <div class="side-stat" id="side-stat"></div>
       <div class="side-ver">MeLab v1.0 · portable · local</div>
     </div>
@@ -52,7 +52,7 @@
 <footer id="playerbar" class="idle">
   <div class="pb-track" data-act="np-open">
     <img id="pb-cover" alt="">
-    <div class="pb-meta"><div id="pb-title">Ничего не играет</div><div id="pb-artist">Выбери трек в библиотеке</div></div>
+    <div class="pb-meta"><div id="pb-title">Ничего не играет</div><div id="pb-artist">Выбери трек в библиотеке</div><div id="pb-quality" class="pb-quality hidden"><span id="pb-q-text"></span></div></div>
   </div>
   <div class="pb-center">
     <div class="pb-buttons">

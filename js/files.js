@@ -88,11 +88,12 @@ export const Files = {
       if (al.artist_cover) { const au = '/api/cover?path=' + encodeURIComponent(al.artist_cover); artist.cover = au; Covers.setRemote(artist.id, au) }
       for (const t of al.tracks || []) {
         const prev = DB.tracks.find(x => x.root === fid && x.path === t.path);
-        if (prev) { this.serverPaths.set(prev.fid, t.path); prev.album = album.id; prev.artist = artist.id; prev.no = t.no || prev.no; if (!prev.dur) queueDur(prev); continue }
+        if (prev) { this.serverPaths.set(prev.fid, t.path); prev.album = album.id; prev.artist = artist.id; prev.no = t.no || prev.no; prev.bitrate = t.bitrate || prev.bitrate || 0; prev.srate = t.srate || prev.srate || 0; if (!prev.dur) queueDur(prev); continue }
         const f2 = uid('f'); const fid2 = fid + '::' + f2;
         this.serverPaths.set(fid2, t.path);
         const tr = { id: uid('t'), album: album.id, artist: artist.id, title: t.title, no: t.no || 0, dur: t.dur || 0,
           seed: Math.floor(Math.random() * 99999), genre: t.genre || '', year: t.year || al.year, fmt: t.fmt,
+          bitrate: t.bitrate || 0, srate: t.srate || 0,
           src: 'file', mode: 'server', fid: fid2, root: fid, path: t.path, rel: t.path };
         DB.tracks.push(tr); if (!tr.dur) queueDur(tr);
       }
