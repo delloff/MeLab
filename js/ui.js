@@ -46,13 +46,6 @@ export const UI = {
   route: '/', f: {}, sel: new Set(), drag: null, _drawer: null, _tagEditItem: null,
   lb: null, ss: null, cine: null, coverPickId: null,
   init(){
-    // страховка: контейнеры интерфейса существуют даже если разметка повреждена
-    if (!document.getElementById('top-actions')) { const tb = document.getElementById('topbar'); if (tb) { const d = document.createElement('div'); d.id = 'top-actions'; tb.appendChild(d) } }
-    if (!document.getElementById('side-stat')) {
-      const sf = document.querySelector('.side-foot');
-      const host = sf ? sf.parentNode : (document.getElementById('sidebar') || document.querySelector('aside'));
-      if (host) { const d = document.createElement('div'); d.id = 'side-stat'; if (sf) host.insertBefore(d, sf); else host.appendChild(d) }
-    }
     this.bindGlobal();
     Bus.on('change', () => this.render());
     Bus.on('track', () => this.updatePlayer());
@@ -220,7 +213,12 @@ export const UI = {
   },
   sideStat(){
     const h = DB.tracks.reduce((s, t) => s + (t.dur || 0), 0) / 3600;
-    $('#side-stat').innerHTML = `<b>${DB.tracks.length}</b> треков · <b>${DB.albums.length}</b> альбомов<br><b>${DB.movies.length}</b> фильмов · <b>${DB.games.length}</b> игр<br><b>${Math.round(h)}</b> ч музыки`;
+    let ss = $('#side-stat');
+    if (!ss) { ss = document.createElement('div'); ss.id = 'side-stat'; const sfs = document.querySelectorAll('.side-foot'); const last = sfs[sfs.length - 1]; if (last && last.parentNode) last.parentNode.insertBefore(ss, last); else { const host = document.getElementById('sidebar') || document.querySelector('aside'); if (host) host.appendChild(ss) } }
+    document.querySelectorAll('.side-foot').forEach((el, i, arr) => { if (el.id === 'side-foot' && i < arr.length - 1) el.remove() });
+    let ss = document.getElementById('side-stat');
+    if (!ss) { ss = document.createElement('div'); ss.id = 'side-stat'; ss.className = 'side-stat'; const sb = document.getElementById('sidebar') || document.querySelector('aside'); const sfs = document.querySelectorAll('.side-foot'); const last = sfs[sfs.length - 1]; if (sb) { if (last) sb.insertBefore(ss, last); else sb.appendChild(ss) } }
+    ss.innerHTML = `<b>${DB.tracks.length}</b> треков · <b>${DB.albums.length}</b> альбомов<br><b>${DB.movies.length}</b> фильмов · <b>${DB.games.length}</b> игр<br><b>${Math.round(h)}</b> ч музыки`;
   },
   fval(key, def){ return this.f[key] ?? def },
   updateQuality(){

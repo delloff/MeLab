@@ -49,11 +49,11 @@ async function boot(){
     Player.init();
     UI.init();
     fetch('/api/version').then(r => r.ok ? r.json() : null).then(v => {
-      if (!v) return; const el = document.getElementById('side-foot'); if (!el) return;
+      if (!v) return; const sfs = document.querySelectorAll('.side-foot'); const el = sfs[sfs.length - 1]; if (!el) return;
       el.textContent = 'MeLab v' + v.version + (v.build ? '.' + v.build : '') + (v.hash ? '+' + v.hash : '') + (v.dirty ? '*' : '') + ' · ' + v.mode;
     }).catch(() => {});
     fetch('/api/version').then(r => r.ok ? r.json() : null).then(v => {
-      if (!v) return; const el = document.getElementById('side-foot'); if (!el) return;
+      if (!v) return; const sfs = document.querySelectorAll('.side-foot'); const el = sfs[sfs.length - 1]; if (!el) return;
       el.textContent = 'MeLab v' + v.version + (v.build ? '.' + v.build : '') + (v.hash ? '+' + v.hash : '') + (v.dirty ? '*' : '') + ' · ' + v.mode;
     }).catch(() => {});
     let last = performance.now();
