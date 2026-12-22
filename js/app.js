@@ -52,6 +52,10 @@ async function boot(){
       if (!v) return; const el = document.getElementById('side-foot'); if (!el) return;
       el.textContent = 'MeLab v' + v.version + (v.build ? '.' + v.build : '') + (v.hash ? '+' + v.hash : '') + (v.dirty ? '*' : '') + ' · ' + v.mode;
     }).catch(() => {});
+    fetch('/api/version').then(r => r.ok ? r.json() : null).then(v => {
+      if (!v) return; const el = document.getElementById('side-foot'); if (!el) return;
+      el.textContent = 'MeLab v' + v.version + (v.build ? '.' + v.build : '') + (v.hash ? '+' + v.hash : '') + (v.dirty ? '*' : '') + ' · ' + v.mode;
+    }).catch(() => {});
     let last = performance.now();
     const loop = now => {
       const dt = Math.min(.1, (now - last) / 1000); last = now;

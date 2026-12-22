@@ -46,6 +46,13 @@ export const UI = {
   route: '/', f: {}, sel: new Set(), drag: null, _drawer: null, _tagEditItem: null,
   lb: null, ss: null, cine: null, coverPickId: null,
   init(){
+    // страховка: контейнеры интерфейса существуют даже если разметка повреждена
+    if (!document.getElementById('top-actions')) { const tb = document.getElementById('topbar'); if (tb) { const d = document.createElement('div'); d.id = 'top-actions'; tb.appendChild(d) } }
+    if (!document.getElementById('side-stat')) {
+      const sf = document.querySelector('.side-foot');
+      const host = sf ? sf.parentNode : (document.getElementById('sidebar') || document.querySelector('aside'));
+      if (host) { const d = document.createElement('div'); d.id = 'side-stat'; if (sf) host.insertBefore(d, sf); else host.appendChild(d) }
+    }
     this.bindGlobal();
     Bus.on('change', () => this.render());
     Bus.on('track', () => this.updatePlayer());
@@ -204,7 +211,7 @@ export const UI = {
     else if (page === 'settings') html = this.pSettings();
     else html = this.pOverview();
     v.innerHTML = html;
-    $('#top-actions').innerHTML = actions;
+    const ta = $('#top-actions'); if (ta) ta.innerHTML = actions;
     if (this._drawer) this.drawer(this._drawer.kind, this._drawer.id);
     this.sideStat();
     this.sessionBanner();
