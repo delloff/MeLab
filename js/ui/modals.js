@@ -1,0 +1,298 @@
+// MeLab — drawer, модалки, тосты, подтверждение, undo и редакторы сущностей.
+import { DB, byId, save, Bus, esc, fmt, hrs, createPl, plTracks, plName, addToPl, patchTrack, renameAlbum, renameArtist, albumOf, artistOf, rating, hasTag, toggleTag, addTag, renameTag, mergeTag, addGame, updGame, addMovie, updMovie, snap, restore } from '../store.js';
+import { Player } from '../audio.js';
+import { Files } from '../files.js';
+import { Covers } from '../covers.js';
+import { I, $ } from './helpers.js';
+
+export const modals = {
+  drawer(kind, id){
+    this._drawer = { kind, id };
+    const root = $('#drawer-root');
+    let inner = '';
+    if (kind === 'movie') {
+      const m = byId('movies', id); if (!m) return;
+      inner = `<img class="d-cover poster" src="${Covers.src('poster', m)}" alt="" data-act="cover-pick" data-id="${m.id}">
+        <h2>${esc(m.title)}</h2><div class="d-sub">${m.year || '—'} · ${esc(m.genre || 'без жанра')}</div>
+        ${this.rateSeg(m.id)}${this.tagEditor(m.id)}
+        <div class="d-acts">
+          <button class="btn primary" data-act="cine-open" data-id="${m.id}">${I.play} ${m.resume > 60 && !m.watched ? 'Продолжить' : 'Смотреть'}</button>
+          <button class="btn" data-act="copy-path" data-id="${m.id}">${I.copy} Путь</button>
+          <button class="btn" data-act="movie-edit" data-id="${m.id}">${I.edit}</button>
+          <button class="btn" data-act="cover-pick" data-id="${m.id}">${I.image}</button>
+          <button class="btn danger" data-act="movie-del" data-id="${m.id}">${I.trash}</button>
+        </div>
+        <div class="d-kv"><span>Длительность</span><b>${fmt(m.dur)}</b></div>
+        <div class="d-kv"><span>Прогресс</span><b>${fmt(m.resume || 0)}</b></div>
+        <div class="d-kv"><span>Статус</span><b>${m.watched ? 'просмотрен' : 'не просмотрен'}</b></div>
+        ${m.path ? `<div class="d-path">${esc(m.path)}</div>` : ''}`;
+    } else {
+      const g = byId('games', id); if (!g) return;
+      inner = `<img class="d-cover" src="${Covers.src('game', g)}" alt="" data-act="cover-pick" data-id="${g.id}">
+        <h2>${esc(g.title)}</h2><div class="d-sub">${g.year || '—'} · ${esc(g.genre || 'без жанра')}</div>
+        ${this.rateSeg(g.id)}${this.tagEditor(g.id)}
+        <div class="d-acts">
+          <button class="btn primary" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
+          <button class="btn" data-act="copy-exe" data-id="${g.id}">${I.copy} exe</button>
+          <button class="btn" data-act="game-edit" data-id="${g.id}">${I.edit}</button>
+          <button class="btn" data-act="cover-pick" data-id="${g.id}">${I.image}</button>
+          <button class="btn danger" data-act="game-del" data-id="${g.id}">${I.trash}</button>
+        </div>
+        <div class="d-kv"><span>Наиграно</span><b>${hrs(g.hours)}</b></div>
+        <div class="d-kv"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—'}</b></div>
+        ${g.exe ? `<div class="d-path">${esc(g.exe)}</div>` : ''}`;
+    }
+    root.innerHTML = `<div class="scrim" data-act="drawer-close"></div>
+      <div class="drawer"><button class="d-close" data-act="drawer-close">${I.x}</button>${inner}</div>`;
+  },
+  closeDrawer(){ this._drawer = null; $('#drawer-root').innerHTML = ''; },
+  modal(html){ $('#modal-root').innerHTML = `<div class="scrim" data-act="modal-close"></div><div class="modal">${html}</div>`; },
+  closeModal(){ $('#modal-root').innerHTML = ''; },
+  toast(msg, type = 'info', action = null){
+    const box = $('#toasts');
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.innerHTML = `${type === 'ok' ? I.check : type === 'err' ? I.alert : I.spark}<span>${esc(msg)}</span>` + (action ? `<button>${esc(action.label)}</button>` : '');
+    if (action) el.querySelector('button').onclick = () => { action.fn(); el.remove(); };
+    box.appendChild(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 320); }, action ? 8000 : 4200);
+  },
+  confirm(msg, fn){
+    this.modal(`<h3>${esc(msg)}</h3><div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button><button class="btn danger" id="cf-yes">Да</button></div>`);
+    $('#cf-yes').onclick = () => { this.closeModal(); fn(); };
+  },
+  undoable(msg, fn){
+    const s = snap();
+    fn();
+    this.toast(msg, 'ok', { label: 'Отменить', fn: () => { restore(s); this.toast('Отменено', 'info'); } });
+  },
+  editTrack(tid){
+    const t = byId('tracks', tid); if (!t) return;
+    const al = albumOf(t), ar = al && artistOf(al);
+    const canWrite = Files.canWriteTags(t.fid);
+    this.modal(`<h3>Информация о треке</h3>
+      <div class="field"><label>Название</label><input id="ed-title" value="${esc(t.title)}"></div>
+      <div class="field-row">
+        <div class="field"><label>№ трека</label><input id="ed-no" type="text" inputmode="numeric" value="${t.no || ''}"></div>
+        <div class="field"><label>Год</label><div class="field-with-check"><input id="ed-year" type="text" inputmode="numeric" value="${t.year || ''}"><label class="neon-radio-label"><input type="checkbox" id="ed-year-all"><span class="neon-radio"></span><span class="neon-radio-text">весь альбом</span></label></div></div>
+        <div class="field"><label>Жанр</label><div class="field-with-check"><input id="ed-genre" value="${esc(t.genre || '')}"><label class="neon-radio-label"><input type="checkbox" id="ed-genre-all"><span class="neon-radio"></span><span class="neon-radio-text">весь альбом</span></label></div></div>
+      </div>
+      <div class="field"><label>Видео (ссылка YouTube)</label><input id="ed-video" value="${esc(t.video || '')}" placeholder="https://www.youtube.com/watch?v=…"></div>
+      <div class="field"><label>Альбом</label><div class="field-with-check"><input id="ed-album" value="${esc(al?.title || '')}"><label class="neon-radio-label"><input type="checkbox" id="ed-album-all"><span class="neon-radio"></span><span class="neon-radio-text">весь альбом</span></label></div></div>
+      <div class="field"><label>Исполнитель</label><input id="ed-artist" value="${esc(ar?.name || '')}"></div>
+      ${canWrite ? `<label class="neon-radio-label" style="margin-top:8px"><input type="checkbox" id="ed-write" checked><span class="neon-radio"></span><span class="neon-radio-text">Записать теги в файл ${t.fmt.toUpperCase()}</span></label>
+      <div class="p-sub" style="margin-top:4px;color:var(--muted)">При сохранении обновится и база, и сам файл на диске.</div>` :
+        `<div class="p-sub" style="margin-top:8px;color:var(--amber)">Запись в файл недоступна: ${t.src !== 'file' ? 'это демо-запись, файла на диске нет' : (!t.fmt || !['mp3','flac','m4a'].includes(t.fmt)) ? 'формат ' + (t.fmt || '?') + ' не поддерживается (пишем mp3, flac, m4a)' : 'файл не найден на диске — нажми «Синхронизировать» для этой папки в Настройках'}</div>`}
+      <div class="m-acts">
+        <button class="btn ghost" data-act="modal-close">Отмена</button>
+        <button class="btn primary" id="ed-save">Сохранить</button>
+      </div>`);
+    $('#ed-save').onclick = async () => {
+      const newTitle = $('#ed-title').value.trim() || t.title;
+      const newNo = +$('#ed-no').value || 0;
+      const newYear = +$('#ed-year').value || 0;
+      const newGenre = $('#ed-genre').value.trim();
+      const newAlbum = $('#ed-album').value.trim();
+      const newArtist = $('#ed-artist').value.trim();
+      patchTrack(t.id, { title: newTitle, no: newNo, year: newYear, genre: newGenre, video: $('#ed-video').value.trim() });
+      if (al && newAlbum && newAlbum !== al.title) renameAlbum(al.id, { title: newAlbum });
+      if (ar && newArtist && newArtist !== ar.name) renameArtist(ar.id, newArtist);
+      const yearAll = $('#ed-year-all').checked;
+      const genreAll = $('#ed-genre-all').checked;
+      const albumAll = $('#ed-album-all').checked;
+      if (yearAll || genreAll || albumAll) {
+        const siblings = DB.tracks.filter(x => x.album === t.album && x.id !== t.id);
+        for (const tr of siblings) {
+          const p = {};
+          if (yearAll) p.year = newYear;
+          if (genreAll) p.genre = newGenre;
+          patchTrack(tr.id, p);
+        }
+        if (canWrite) {
+          const toWrite = siblings.filter(tr => Files.canWriteTags(tr.fid));
+          if (toWrite.length) {
+            let ok = 0;
+            for (const tr of toWrite) {
+              const trAl = albumOf(tr), trAr = trAl && artistOf(trAl);
+              const wp = { title: tr.title, no: tr.no, album: trAl?.title || '', artist: trAr?.name || '' };
+              if (yearAll) wp.year = newYear; else wp.year = tr.year;
+              if (genreAll) wp.genre = newGenre; else wp.genre = tr.genre;
+              if (albumAll && newAlbum) wp.album = newAlbum;
+              try { await Files.writeTags(tr.fid, wp); ok++ } catch {}
+            }
+            if (ok) this.toast(`Применено к ${ok} трекам альбома`, 'ok');
+          }
+        }
+      }
+      if (canWrite && $('#ed-write').checked) {
+        try {
+          const tags = { title: newTitle, no: newNo, year: newYear, genre: newGenre, album: newAlbum, artist: newArtist };
+          await Files.writeTags(t.fid, tags);
+          this.toast('Сохранено в базу и файл', 'ok');
+        } catch (e) { this.toast('В базу сохранено, файл не обновлён: ' + e.message, 'err') }
+      } else {
+        this.toast('Сохранено в базу', 'ok');
+      }
+      this.closeModal();
+    };
+  },
+  plModal(pl){
+    const isSmart = pl ? pl.type === 'smart' : false;
+    this._rd = { tags: [...((pl?.rules || {}).tags || [])] };
+    this.modal(`<h3>${pl ? 'Правила плейлиста' : 'Новый плейлист'}</h3>
+      ${pl ? '' : `<div class="field"><label>Название</label><input id="pl-name" placeholder="Например: Ночной драйв"></div>
+      <div class="field"><label>Тип</label><select id="pl-type"><option value="manual">Ручной — свой порядок треков</option><option value="smart">Умный — по тегам, обновляется сам</option></select></div>`}
+      <div id="rules-wrap" class="${pl && !isSmart ? 'hidden' : ''}">
+        <div class="field"><label>Теги</label>
+          <div class="tagpick" id="r-tags">${DB.tags.map(t => `<button class="fchip ${this._rd.tags.includes(t.id) ? 'on' : ''}" data-tid="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>
+        <div class="p-sub" id="pl-preview" style="margin-top:4px"></div>
+      </div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="pl-save">${pl ? 'Сохранить' : 'Создать'}</button></div>`);
+    const wrap = $('#rules-wrap');
+    const upd = () => { const pv = $('#pl-preview'); if (pv) pv.innerHTML = `Сейчас подходит: <b style="color:var(--violet2)">${plTracks({ type: 'smart', rules: { tags: this._rd.tags } }).length}</b> треков`; };
+    document.querySelectorAll('#r-tags [data-tid]').forEach(b => b.onclick = () => {
+      const id = b.dataset.tid; const i = this._rd.tags.indexOf(id);
+      i >= 0 ? this._rd.tags.splice(i, 1) : this._rd.tags.push(id);
+      b.classList.toggle('on', this._rd.tags.includes(id)); upd();
+    });
+    if (!pl) $('#pl-type').onchange = e => { wrap.classList.toggle('hidden', e.target.value !== 'smart'); upd() };
+    upd();
+    $('#pl-save').onclick = () => {
+      const rules = { tags: [...this._rd.tags] };
+      if (pl) {
+        const target = byId('playlists', pl.id) || pl;
+        target.rules = rules; save();
+        this.closeModal(); Bus.emit('change'); this.render();
+        if (Player.queueSource === target.id) {
+          const list = plTracks(target);
+          Player.queue = list; Player.qi = Math.max(0, list.findIndex(x => x.id === Player.current?.id));
+          Bus.emit('queue'); Bus.emit('track');
+        }
+        this.toast(`Правила сохранены — ${plTracks(byId('playlists', target.id)).length} треков`, 'ok');
+      } else {
+        const p = createPl($('#pl-name').value, $('#pl-type').value, rules);
+        this.closeModal(); this.toast(`Плейлист «${plName(p)}» создан`, 'ok');
+        location.hash = '#/playlist/' + p.id;
+      }
+    };
+  },
+  plPickModal(tids){
+    const manual = DB.playlists.filter(p => p.type === 'manual');
+    this.modal(`<h3>Добавить в плейлист (${tids.length} тр.)</h3>
+      <div class="plpick">${manual.map(p => `<button data-plpick="${p.id}">${I.list} ${esc(p.name)}<small>${plTracks(p).length}</small></button>`).join('') || '<div class="p-sub">Ручных плейлистов нет — создай:</div>'}
+      <button data-plpick="__new">${I.plus} Новый плейлист</button></div>`);
+    document.querySelectorAll('[data-plpick]').forEach(b => b.onclick = () => {
+      const id = b.dataset.plpick;
+      if (id === '__new') { this.closeModal(); this.plModal(); return }
+      addToPl(id, tids); this.closeModal(); this.sel.clear();
+      this.toast(`Добавлено в «${byId('playlists', id).name}»`, 'ok');
+    });
+  },
+  tagEditModal(itemId){
+    this._tagEditItem = itemId;
+    this.modal(`<h3>Теги объекта</h3>
+      <div class="tagpick" style="flex-direction:column;align-items:stretch">
+        ${DB.tags.map(t => `<div class="tagrow">
+          <button class="fchip ${hasTag(itemId, t.id) ? 'on' : ''}" data-tagtoggle="${t.id}" style="flex:1;text-align:left">${esc(t.name)}</button>
+          <button class="iconbtn" data-act="tag-delete-global" data-id="${t.id}" title="Удалить тег из всей библиотеки">${I.trash}</button>
+        </div>`).join('')}
+      </div>
+      <div class="p-sub">Клик по тегу — добавить или убрать его с этого объекта. Корзина справа — удалить тег совсем из библиотеки.</div>
+      <div class="field"><label>Новый тег</label><input id="newtag-name" placeholder="например: ночь"></div>
+      ${this.colorField('newtag-color', '#a855f7', 'новый тег')}
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Готово</button>
+      <button class="btn primary" id="newtag-add">${I.plus} Создать и присвоить</button></div>`);
+    document.querySelectorAll('[data-tagtoggle]').forEach(b => b.onclick = () => { toggleTag(itemId, b.dataset.tagtoggle); b.classList.toggle('on') });
+    $('#newtag-add').onclick = () => {
+      const n = $('#newtag-name').value.trim(); if (!n) return;
+      const t = addTag(n, $('#newtag-color').value); toggleTag(itemId, t.id);
+      this.closeModal(); this.toast(`Тег «${t.name}» создан и присвоен`, 'ok');
+    };
+  },
+  colorField(id, val, name){
+    const presets = ['#a855f7','#ff3df2','#22d3ee','#ffb020','#34d399','#ff4d6d','#60a5fa','#f472b6','#a3e635','#fb923c'];
+    return `<div class="field"><label>Цвет тега</label>
+      <div class="tagpreview"><span class="chip" id="${id}-prev" style="color:${val};border-color:${val}55;background:${val}14">${esc(name || 'новый тег')}</span></div>
+      <div class="swatches" data-colorfor="${id}">
+        ${presets.map(c => `<button class="swatch ${c === val ? 'on' : ''}" data-act="swatch" data-c="${c}" style="--c:${c}" title="${c}"></button>`).join('')}
+        <button class="swatch custom" data-act="swatch-custom" data-id="${id}" title="Свой цвет">+</button>
+      </div>
+      <input type="color" id="${id}" value="${val}" class="hidden">
+    </div>`;
+  },
+  syncColor(id){
+    const inp = document.getElementById(id); if (!inp) return;
+    const v = inp.value;
+    const p = document.getElementById(id + '-prev');
+    if (p) { p.style.color = v; p.style.borderColor = v + '55'; p.style.background = v + '14' }
+    document.querySelectorAll(`.swatches[data-colorfor="${id}"] .swatch[data-c]`)
+      .forEach(s => s.classList.toggle('on', s.dataset.c === v));
+  },
+  pathModal(kind){
+    const kindName = { music: 'Музыка', movies: 'Фильмы', photos: 'Фото', games: 'Игры' };
+    const cur = (DB.settings.roots.find(r => r.kind === kind && r.mode === 'server') || {}).path || '';
+    const ph = { music: 'Z:Music', movies: 'D:Фильмы', photos: 'D:Фото', games: 'D:Игры' }[kind];
+    this.modal(`<h3>Папка — ${kindName[kind]}</h3>
+      <div class="field"><label>Путь к папке на диске</label><input id="srv-path" value="${esc(cur)}" placeholder="${ph}"></div>
+      <div class="p-sub">Путь сохранится и будет виден в списке папок. Кнопка обновления синхронизирует её автоматически, без проводника.</div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="srv-go">${I.link} Подключить</button></div>`);
+    $('#srv-go').onclick = () => { const v = $('#srv-path').value; this.closeModal(); Files.connectServer(kind, v) };
+  },
+  tagModal(t){
+    this.modal(`<h3>${t ? 'Тег' : 'Новый тег'}</h3>
+      <div class="field"><label>Название</label><input id="tag-name" value="${t ? esc(t.name) : ''}" placeholder="ночь, драйв, дорога…"></div>
+      ${this.colorField('tag-color', t ? t.color : '#a855f7', t ? t.name : 'новый тег')}
+      <div class="field"><label>Группа (внутри группы — ИЛИ, между группами — И)</label>
+        <select id="tag-group">
+          <option value="" ${!t?.group ? 'selected' : ''}>Свой тег (строгое И)</option>
+          <option value="genre" ${t?.group === 'genre' ? 'selected' : ''}>Жанр</option>
+          <option value="country" ${t?.group === 'country' ? 'selected' : ''}>Страна</option>
+          <option value="mood" ${t?.group === 'mood' ? 'selected' : ''}>Настроение</option>
+        </select></div>
+      ${t ? `<div class="field"><label>Объединить с… (все объекты перейдут)</label><select id="tag-merge"><option value="">— не объединять —</option>${DB.tags.filter(x => x.id !== t.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="tag-save">Сохранить</button></div>`);
+    $('#tag-save').onclick = () => {
+      const n = $('#tag-name').value, c = $('#tag-color').value, g = $('#tag-group').value;
+      if (t) { renameTag(t.id, n, c, g);
+        const m = $('#tag-merge').value; if (m) mergeTag(t.id, m);
+        this.toast('Тег обновлён', 'ok');
+      } else { if (!n.trim()) return; addTag(n, c, g); this.toast('Тег создан', 'ok') }
+      this.closeModal();
+    };
+  },
+  gameModal(g){
+    this.modal(`<h3>${g ? 'Игра' : 'Новая игра'}</h3>
+      <div class="field"><label>Название</label><input id="g-name" value="${g ? esc(g.title) : ''}"></div>
+      <div class="field-row">
+        <div class="field"><label>Год</label><input id="g-year" type="number" value="${g?.year || ''}"></div>
+        <div class="field"><label>Жанр</label><input id="g-genre" value="${g ? esc(g.genre) : ''}" placeholder="RPG, гонки…"></div>
+      </div>
+      <div class="field"><label>Путь к exe / ярлыку</label><input id="g-exe" value="${g ? esc(g.exe || '') : ''}" placeholder="D:GamesMyGamegame.exe"></div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="g-save">Сохранить</button></div>`);
+    $('#g-save').onclick = () => {
+      const o = { title: $('#g-name').value.trim() || 'Без названия', year: +$('#g-year').value || 0, genre: $('#g-genre').value.trim(), exe: $('#g-exe').value.trim() };
+      if (g) { updGame(g.id, o); this.toast('Игра обновлена', 'ok') } else { addGame(o); this.toast('Игра добавлена', 'ok') }
+      this.closeModal();
+    };
+  },
+  movieModal(m){
+    this.modal(`<h3>${m ? 'Фильм' : 'Новый фильм'}</h3>
+      <div class="field"><label>Название</label><input id="m-name" value="${m ? esc(m.title) : ''}"></div>
+      <div class="field-row">
+        <div class="field"><label>Год</label><input id="m-year" type="number" value="${m?.year || ''}"></div>
+        <div class="field"><label>Длительность, мин</label><input id="m-dur" type="number" value="${m ? Math.round((m.dur || 0) / 60) : ''}"></div>
+      </div>
+      <div class="field"><label>Жанр</label><input id="m-genre" value="${m ? esc(m.genre) : ''}"></div>
+      <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
+      <button class="btn primary" id="m-save">Сохранить</button></div>`);
+    $('#m-save').onclick = () => {
+      const o = { title: $('#m-name').value.trim() || 'Без названия', year: +$('#m-year').value || 0, dur: (+$('#m-dur').value || 0) * 60, genre: $('#m-genre').value.trim() };
+      if (m) { updMovie(m.id, o); this.toast('Фильм обновлён', 'ok') } else { addMovie(o); this.toast('Фильм добавлен', 'ok') }
+      this.closeModal();
+    };
+  },
+};

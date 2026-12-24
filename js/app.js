@@ -4,7 +4,7 @@ import * as Store from './store.js';
 import { Covers } from './covers.js';
 import { Files } from './files.js';
 import { Player } from './audio.js';
-import { UI } from './ui.js';
+import { UI } from './ui/index.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
