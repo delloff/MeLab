@@ -1,5 +1,5 @@
 // MeLab — компоненты: карточки, строки треков, редакторы тегов и оценок.
-import { DB, artistOf, albumOf, rating, tagsOf, hasTag, albumTags, esc, fmt, hrs, plTracks, plName } from '../store.js';
+import { DB, byId, artistOf, albumOf, rating, tagsOf, hasTag, albumTags, esc, fmt, hrs, plTracks, plName } from '../store.js';
 import { Player } from '../audio.js';
 import { Covers } from '../covers.js';
 import { I, chip, rateBadge, coverDrop } from './helpers.js';
@@ -87,11 +87,48 @@ export const cards = {
       <button class="btn sm" data-act="bulk-queue">${I.queue} В очередь</button>
       <button class="btn sm ghost" data-act="bulk-clear">Снять</button></div>`;
   },
-  rateSeg(id){
+  scoreSlider(id){
     const r = rating(id);
-    return `<div class="rating-row"><span class="lbl">МОЯ ОЦЕНКА</span><span class="rate-seg">
-      ${Array.from({ length: 10 }, (_, i) => `<button class="${i < r ? 'lit' : ''}" data-act="rate" data-id="${id}" data-n="${i + 1}" title="${i + 1}"></button>`).join('')}
-    </span><span class="rate-num">${r || '—'}/10</span></div>`;
+    const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
+    return `<div class="score-box">
+      <div class="score-head"><span class="lbl">Ваша оценка</span>
+        <button class="score-undo" data-act="score-reset" data-id="${id}" title="Сбросить оценку (NS)">${I.back}</button></div>
+      <div class="score-big" style="color:${r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)'}">${txt}</div>
+      <div class="score-row">
+        <div class="score-track">
+          <span class="score-end left">NS</span>
+          <span class="score-hint" style="opacity:${r ? 0 : 1}">Сдвиньте для оценки&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›</span>
+          <input type="range" min="0" max="10" step="0.1" value="${r}" data-score="${id}" style="--fill:${r * 10}%">
+          <span class="score-end right">10</span>
+        </div>
+      </div>
+    </div>`;
+  },
+  syncScore(id){
+    const r = rating(id);
+    document.querySelectorAll(`[data-ratebadge="${id}"]`).forEach(b => {
+      b.textContent = '★ ' + (r % 1 ? r.toFixed(1) : r);
+      b.classList.toggle('hi', r >= 9);
+      b.style.display = r ? '' : 'none';
+    });
+    const inp = document.querySelector(`input[data-score="${id}"]`);
+    const box = inp && inp.closest('.score-box');
+    if (box) {
+      const big = box.querySelector('.score-big');
+      big.textContent = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
+      big.style.color = r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)';
+      inp.value = r; inp.style.setProperty('--fill', (r * 10) + '%');
+      box.querySelector('.score-hint').style.opacity = r ? 0 : 1;
+    }
+  },
+  syncGame(gid){
+    const g = byId('games', gid); if (!g) return;
+    const card = document.querySelector(`.card.game[data-id="${gid}"]`);
+    if (card) {
+      const row = card.querySelector('.card-meta-row');
+      if (row) row.innerHTML = `${I.clock}<span>${hrs(g.hours)}</span>${g.last ? `<span style="margin-left:auto">запуск ${new Date(g.last).toLocaleDateString('ru-RU')}</span>` : ''}`;
+    }
+    if (this._drawer && this._drawer.kind === 'game' && this._drawer.id === gid) this.drawer('game', gid);
   },
   albumRateRow(a){
     const r = rating(a.id);

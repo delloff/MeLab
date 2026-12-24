@@ -65,14 +65,31 @@ export const Files = {
       if (!res.ok) { Bus.emit('toast', { msg: 'Не удалось прочитать папку (проверь путь и доступ)', type: 'err' }); return }
       data = await res.json();
     } catch { Bus.emit('toast', { msg: 'Сервер не отвечает. Запусти start.bat', type: 'err' }); return }
-    const bT = DB.tracks.length, bA = DB.albums.length;
+    const before = { tracks: DB.tracks.length, albums: DB.albums.length, movies: DB.movies.length, photos: DB.photos.length, photoAlbums: DB.photoAlbums.length, games: DB.games.length };
     if (kind === 'music') this.ingestMusic(data, fid);
     if (kind === 'movies') this.ingestMovies(data, fid);
     if (kind === 'photos') this.ingestPhotos(data, fid);
     if (kind === 'games') this.ingestGames(data, fid);
     this.pruneMissing(fid, kind, data);
     save();
-    Bus.emit('toast', { msg: 'Готово: +' + (DB.tracks.length - bT) + ' треков, +' + (DB.albums.length - bA) + ' альбомов', type: 'ok' });
+    const d = k => DB[k].length - before[k];
+    const sg = n => (n >= 0 ? '+' + n : '−' + Math.abs(n));
+    const pl = (n, f) => { n = Math.abs(n) % 100; const n1 = n % 10; if (n > 10 && n < 20) return f[2]; if (n1 > 1 && n1 < 5) return f[1]; if (n1 === 1) return f[0]; return f[2]; };
+    let msg;
+    if (kind === 'music') {
+      const dt = d('tracks'), da = d('albums');
+      msg = (dt || da) ? `Готово: ${sg(dt)} ${pl(dt, ['трек','трека','треков'])}, ${sg(da)} ${pl(da, ['альбом','альбома','альбомов'])}` : 'Готово: новых треков нет, библиотека актуальна';
+    } else if (kind === 'movies') {
+      const dm = d('movies');
+      msg = dm ? `Готово: ${sg(dm)} ${pl(dm, ['фильм','фильма','фильмов'])}` : 'Готово: новых фильмов нет';
+    } else if (kind === 'photos') {
+      const dp = d('photos'), da = d('photoAlbums');
+      msg = (dp || da) ? `Готово: ${sg(dp)} ${pl(dp, ['снимок','снимка','снимков'])}, ${sg(da)} ${pl(da, ['фотоальбом','фотоальбома','фотоальбомов'])}` : 'Готово: новых снимков нет';
+    } else {
+      const dg = d('games');
+      msg = dg ? `Готово: ${sg(dg)} ${pl(dg, ['игра','игры','игр'])}` : 'Готово: новых игр нет';
+    }
+    Bus.emit('toast', { msg, type: 'ok' });
     Bus.emit('change');
   },
 

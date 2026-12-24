@@ -1,5 +1,5 @@
 // MeLab — глобальные события: делегированные клики, ввод, drag&drop, клавиатура.
-import { DB, save, Bus, byId, fmt, rate, toggleTag, delTag, createPl, plTracks, plName, removeFromPl, reorderPl, toggleFav, startSession, stopSession, delPl, delAlbum, delGame, delMovie, resetLibrary, setArtistBio, albumOf, artistOf } from '../store.js';
+import { DB, save, Bus, byId, fmt, rate, setRatingQuiet, toggleTag, delTag, createPl, plTracks, plName, removeFromPl, reorderPl, toggleFav, startSession, stopSession, delPl, delAlbum, delMovie, resetLibrary, setArtistBio, albumOf, artistOf } from '../store.js';
 import { Player } from '../audio.js';
 import { Files } from '../files.js';
 import { Covers } from '../covers.js';
@@ -97,6 +97,7 @@ export const events = {
         case 'q-play': stop(); Player.playTrack(Player.queue[+t.dataset.i], null, +t.dataset.i); break;
         case 'q-remove': stop(); Player.removeQueue(+t.dataset.i); break;
         case 'rate': stop(); rate(id, +t.dataset.n); break;
+      if (el.dataset.score !== undefined) { setRatingQuiet(el.dataset.score, +el.value); this.syncScore(el.dataset.score); return }
         case 'tag-edit': stop(); this.tagEditModal(id); break;
         case 'fchip': { stop(); const k = t.dataset.key;
           this.f[k] = this.f[k] === id ? '' : id; this.render(); break }
@@ -158,16 +159,23 @@ export const events = {
         case 'tag-smart': stop(); { const p = createPl(byId('tags', id).name + ' — микс', 'smart',
           { tags: [id], genre: '', y0: '', y1: '', minRating: '', fmt: '', sort: 'random' });
           location.hash = '#/playlist/' + p.id; break }
-        case 'game-play': stop(); if (DB.session) { this.toast('Сначала заверши текущую сессию', 'info'); break }
-          startSession(id); this.closeDrawer(); this.toast('Сессия началась — время пошло', 'ok');
-          { const g = byId('games', id); const gp = g && (g.exe || g.path);
-            if (gp && Files.serverPaths.has(g.fid)) fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: gp, game: true }) }).catch(() => {}); }
-          break;
+        case 'game-play': { stop();
+          const proceed = () => {
+            startSession(id); this.closeDrawer(); this.toast('Сессия началась — время пошло', 'ok');
+            const g = byId('games', id); const gp = g && (g.exe || g.path);
+            if (gp && Files.serverPaths.has(g.fid)) fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: gp, game: true }) }).catch(() => {});
+          };
+          if (DB.session) {
+            fetch('/api/session').then(r => r.ok ? r.json() : null).then(j => {
+              if (j && j.running) { this.toast('Сначала заверши текущую сессию', 'info'); return; }
+              stopSession(); proceed();
+            }).catch(() => this.toast('Сначала заверши текущую сессию', 'info'));
+          } else proceed();
+          break }
         case 'game-stop': stop(); { const sec = stopSession(); this.toast(`Сессия завершена: +${fmt(sec)}`, 'ok'); break }
         case 'game-add': stop(); this.gameModal(); break;
         case 'game-edit': stop(); this.gameModal(byId('games', id)); break;
-        case 'game-del': stop(); this.confirm('Удалить игру из библиотеки?', () =>
-          this.undoable('Игра удалена', () => delGame(id))); break;
+
         case 'copy-track': { stop(); const tr = byId('tracks', id); if (!tr) break;
           const al = albumOf(tr), ar = al && artistOf(al);
           const txt = tr.title + ' — ' + (ar?.name || '');
@@ -253,6 +261,15 @@ export const events = {
           if (inp && inp.type === 'text') { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length) } }, 250); return }
       if (el.dataset.seek !== undefined) { const d = Player.dur(); Player.seek(el.value / 1000 * d);
         el.style.setProperty('--fill', (el.value / 10) + '%'); return }
+      if (el.dataset.score !== undefined) {
+        const v = +el.value;
+        const box = el.closest('.score-box');
+        const big = box.querySelector('.score-big');
+        big.textContent = v ? (v % 1 ? v.toFixed(1) : String(v)) : 'NS';
+        big.style.color = v ? `hsl(${Math.round(v * 12)},85%,60%)` : 'var(--dim)';
+        el.style.setProperty('--fill', (v * 10) + '%');
+        box.querySelector('.score-hint').style.opacity = v ? 0 : 1;
+        return }
       if (el.dataset.vol !== undefined) { Player.setVol(el.value / 100); el.style.setProperty('--fill', el.value + '%'); return }
       if (el.id === 'cine-seek' && this.cine) { const p = el.value / 1000 * this.cine.dur;
         if (this.cine.m.src === 'file') $('#cine-video').currentTime = p; else this.cine.pos = p;
@@ -260,6 +277,7 @@ export const events = {
     });
     document.addEventListener('change', e => {
       const el = e.target;
+      if (el.dataset.score !== undefined) { setRatingQuiet(el.dataset.score, +el.value); this.syncScore(el.dataset.score); return }
       if (el.id === 'bio-color') { this.bioCmd('foreColor', el.value); return }
       if (el.id === 'mpc-exe') { DB.settings.mpcExe = el.value.trim(); save(); return }
       if (el.dataset.taggroup) { const t = byId('tags', el.dataset.taggroup); if (t) { t.group = el.value; save(); Bus.emit('change') } return }

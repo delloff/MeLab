@@ -166,6 +166,10 @@ export function trackAvg(albumId){
 }
 export const rating = id => isAlbumId(id) ? trackAvg(id) : (DB.ratings[id] || 0);
 export function rate(id, n){ DB.ratings[id] = (DB.ratings[id] === n ? 0 : n); save(); Bus.emit('change') }
+export function setRating(id, v){ v = Math.round(Math.min(10, Math.max(0, +v || 0)) * 10) / 10;
+  if (v) DB.ratings[id] = v; else delete DB.ratings[id]; save(); Bus.emit('change') }
+export function setRatingQuiet(id, v){ v = Math.round(Math.min(10, Math.max(0, +v || 0)) * 10) / 10;
+  if (v) DB.ratings[id] = v; else delete DB.ratings[id]; save(); }
 export const tagsOf = id => (DB.itemTags[id] || []).map(t => byId('tags', t)).filter(Boolean);
 export function hasTag(id, tid){ return (DB.itemTags[id] || []).includes(tid) }
 export function albumTags(a){
@@ -279,11 +283,12 @@ export function delAlbum(id){ DB.tracks = DB.tracks.filter(t => t.album !== id);
   DB.artists = DB.artists.filter(a => DB.albums.some(al => al.artist === a.id));
   save(); Bus.emit('change') }
 export function delPhoto(id){ DB.photos = DB.photos.filter(p => p.id !== id); save(); Bus.emit('change') }
-export function startSession(gid){ DB.session = { g: gid, start: Date.now() }; save(); Bus.emit('change') }
+export function startSession(gid){ DB.session = { g: gid, start: Date.now() }; save(); Bus.emit('session', gid) }
 export function stopSession(){ if (!DB.session) return 0;
   const g = byId('games', DB.session.g); const sec = (Date.now() - DB.session.start) / 1000;
   if (g) { g.hours = (g.hours || 0) + sec / 3600; g.last = Date.now() }
-  DB.session = null; save(); Bus.emit('change'); return sec }
+  const gid = DB.session.g;
+  DB.session = null; save(); Bus.emit('session', gid); return sec }
 export function removeDemo(){
   const demo = new Set();
   for (const arr of ['tracks', 'albums', 'artists', 'movies', 'games', 'photos', 'photoAlbums'])

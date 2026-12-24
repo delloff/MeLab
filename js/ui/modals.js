@@ -14,7 +14,7 @@ export const modals = {
       const m = byId('movies', id); if (!m) return;
       inner = `<img class="d-cover poster" src="${Covers.src('poster', m)}" alt="" data-act="cover-pick" data-id="${m.id}">
         <h2>${esc(m.title)}</h2><div class="d-sub">${m.year || '—'} · ${esc(m.genre || 'без жанра')}</div>
-        ${this.rateSeg(m.id)}${this.tagEditor(m.id)}
+        ${this.scoreSlider(m.id)}${this.tagEditor(m.id)}
         <div class="d-acts">
           <button class="btn primary" data-act="cine-open" data-id="${m.id}">${I.play} ${m.resume > 60 && !m.watched ? 'Продолжить' : 'Смотреть'}</button>
           <button class="btn" data-act="copy-path" data-id="${m.id}">${I.copy} Путь</button>
@@ -30,13 +30,12 @@ export const modals = {
       const g = byId('games', id); if (!g) return;
       inner = `<img class="d-cover" src="${Covers.src('game', g)}" alt="" data-act="cover-pick" data-id="${g.id}">
         <h2>${esc(g.title)}</h2><div class="d-sub">${g.year || '—'} · ${esc(g.genre || 'без жанра')}</div>
-        ${this.rateSeg(g.id)}${this.tagEditor(g.id)}
+        ${this.scoreSlider(g.id)}${this.tagEditor(g.id)}
         <div class="d-acts">
           <button class="btn primary" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
           <button class="btn" data-act="copy-exe" data-id="${g.id}">${I.copy} exe</button>
           <button class="btn" data-act="game-edit" data-id="${g.id}">${I.edit}</button>
           <button class="btn" data-act="cover-pick" data-id="${g.id}">${I.image}</button>
-          <button class="btn danger" data-act="game-del" data-id="${g.id}">${I.trash}</button>
         </div>
         <div class="d-kv"><span>Наиграно</span><b>${hrs(g.hours)}</b></div>
         <div class="d-kv"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—'}</b></div>

@@ -1,5 +1,5 @@
 // MeLab — каркас интерфейса: состояние, роутер, диспетчер страниц, сборка модулей.
-import { DB, Bus, byId, esc, fmt } from '../store.js';
+import { DB, Bus, byId, esc, fmt, stopSession } from '../store.js';
 import { Player } from '../audio.js';
 import { $, I } from './helpers.js';
 import { cards } from './cards.js';
@@ -24,6 +24,7 @@ export const UI = {
     Bus.on('toast', d => this.toast(d.msg, d.type, d.action));
     Bus.on('goto', h => { location.hash = h });
     Bus.on('durations', () => { if (this.route.startsWith('/album') || this.route.startsWith('/playlist')) this.render() });
+    Bus.on('session', gid => { this.sessionBanner(); this.syncGame(gid); });
     window.addEventListener('hashchange', () => this.go(location.hash || '#/'));
     this.go(location.hash || '#/');
     this.updatePlayer(); this.updateVol(); this.updateQuality();
@@ -89,7 +90,16 @@ export const UI = {
     Player.drawMini($('#pb-viz'));
     this.cineTick(dt);
     this.ssTick(dt);
-    if (DB.session) { const el = $('#session-time'); if (el) el.textContent = fmt((Date.now() - DB.session.start) / 1000) }
+    if (DB.session) {
+      const el = $('#session-time'); if (el) el.textContent = fmt((Date.now() - DB.session.start) / 1000);
+      this._sessPoll = (this._sessPoll || 0) + dt;
+      if (this._sessPoll >= 4) {
+        this._sessPoll = 0;
+        fetch('/api/session').then(r => r.ok ? r.json() : null).then(j => {
+          if (j && !j.running && DB.session) { const sec = stopSession(); this.toast('Игра закрыта — сессия завершена: +' + fmt(sec), 'ok'); }
+        }).catch(() => {});
+      }
+    } else this._sessPoll = 0;
   },
 };
 function mix(obj){

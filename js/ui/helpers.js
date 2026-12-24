@@ -30,6 +30,6 @@ export const I = {
   yt: '<svg viewBox="0 0 28 20"><path fill="#ff0000" stroke="none" d="M27.4 3.1a3.5 3.5 0 0 0-2.5-2.5C22.7 0 14 0 14 0S5.3 0 3.1.6A3.5 3.5 0 0 0 .6 3.1C0 5.3 0 10 0 10s0 4.7.6 6.9a3.5 3.5 0 0 0 2.5 2.5C5.3 20 14 20 14 20s8.7 0 10.9-.6a3.5 3.5 0 0 0 2.5-2.5C28 14.7 28 10 28 10s0-4.7-.6-6.9z"/><path fill="#ffffff" stroke="none" d="M11.2 14.3 18.6 10l-7.4-4.3v8.6z"/></svg>',
 };
 export const chip = (t, extra = '') => `<span class="chip" style="color:${t.color};border-color:${t.color}55;background:${t.color}14" data-act="tag-page" data-id="${t.id}" ${extra}>${esc(t.name)}</span>`;
-export const rateBadge = id => { const r = rating(id); return r ? `<span class="rate-badge ${r >= 9 ? 'hi' : ''}">★ ${r}</span>` : '' };
+export const rateBadge = id => { const r = rating(id); return `<span class="rate-badge ${r >= 9 ? 'hi' : ''}" data-ratebadge="${id}"${r ? '' : ' style="display:none"'}>★ ${r % 1 ? r.toFixed(1) : r}</span>` };
 export const coverDrop = id => `<div class="cover-drop-hint">Отпусти — обложка применится</div>`;
 export const empty = (t, s) => `<div class="empty">${I.spark}<b>${t}</b>${s || ''}</div>`;

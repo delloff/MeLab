@@ -363,6 +363,7 @@ if not FFMPEG:
     FFMPEG=shutil.which('ffmpeg') or ''
 
 _fix_lock=threading.Lock()
+_game_proc=None
 _alac_memo={}
 def is_alac(path):
     k=(path,os.path.getmtime(path))
@@ -430,8 +431,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not p or not os.path.isfile(p) or not allowed(p):
                 return self._json({'error':'Файл не найден или не разрешён: '+str(p)},403)
             if body.get('game'):
+                global _game_proc
                 try:
-                    subprocess.Popen([p], cwd=os.path.dirname(p))
+                    _game_proc = subprocess.Popen([p], cwd=os.path.dirname(p))
                     return self._json({'ok':True,'player':'game'})
                 except Exception as e:
                     return self._json({'error':str(e)},500)
@@ -481,6 +483,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 info['dirty']=bool(d)
             except Exception: pass
             return self._json(info)
+        if u.path=='/api/session':
+            global _game_proc
+            running = False
+            if _game_proc is not None:
+                if _game_proc.poll() is None: running = True
+                else: _game_proc = None
+            return self._json({'running':running})
         if u.path=='/api/fix':
             p=unquote(q.get('path',[''])[0])
             if not allowed(p) or not os.path.isfile(p): return self._json({'error':'not allowed'},403)
