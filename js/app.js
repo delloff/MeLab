@@ -51,7 +51,7 @@ async function boot(){
     fetch('/api/version').then(r => r.ok ? r.json() : null).then(v => {
       if (!v) return;
       const el = document.querySelector('.side-foot .side-ver'); if (!el) return;
-      el.textContent = 'MeLab v' + v.version + (v.build ? '.' + v.build : '') + (v.hash ? '+' + v.hash : '') + (v.dirty ? '*' : '') + ' · ' + v.mode;
+      el.textContent = 'MeLab v' + v.version + (v.build ? '.' + v.build : '');
     }).catch(() => {});
     let last = performance.now();
     const loop = now => {
