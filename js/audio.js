@@ -123,17 +123,22 @@ export const Player = {
 
   _createAudioEl(){
     if (this.el) {
-      this.el.pause();
-      this.el.removeAttribute('src');
-      this.el.load();
+      const old = this.el;
+      old.pause();
+      old.removeAttribute('src');
+      old.load();
     }
-    this.el = new Audio();
-    this.el.preload = 'metadata';
-    this.el.crossOrigin = 'anonymous';
-    this.el.addEventListener('ended', () => this.next());
-    this.el.addEventListener('error', () => {
-      if (this.current?.src === 'file' && this.el.getAttribute('src')) this.fileFail();
+    const el = new Audio();
+    el.preload = 'metadata';
+    el.crossOrigin = 'anonymous';
+    el.addEventListener('ended', () => { if (this.el === el) this.next(); });
+    el.addEventListener('error', () => {
+      if (this.el !== el || this.current?.src !== 'file' || !el.getAttribute('src')) return;
+      if (this._fileBusy || this._fileFix) return;
+      const t = this.current, url = el.getAttribute('src');
+      this._playFixed(t, this._playSeq, url).catch(() => this.fileFail(el.error));
     });
+    this.el = el;
   },
 
   async _rebuildContext(sampleRate = null){
@@ -209,6 +214,7 @@ export const Player = {
     const seq = ++this._playSeq;
     this.stopGen();
     this.stopScore();
+    this._fileRate = null; this._fileFix = false; this._fileBusy = false;
 
     if (queue) {
       this.queue = queue;
@@ -232,21 +238,11 @@ export const Player = {
         return;
       }
       try {
-        const url = await Files.url(t.fid);
-        if (seq !== this._playSeq) return;
-
-        const rate = await readFlacRateFromUrl(url);
-        if (seq !== this._playSeq) return;
-
-        await this.ensure(rate);
-        if (seq !== this._playSeq) return;
-
-        this.el.src = url;
-        await this.el.play();
-      } catch {
+        await this._playFile(t, seq);
+      } catch (e) {
         if (seq === this._playSeq) {
           this.playing = false;
-          this.fileFail();
+          this.fileFail(this.el && this.el.error);
         }
         return;
       }
@@ -267,6 +263,44 @@ export const Player = {
     Bus.emit('change');
   },
 
+  async _tryPlay(url, seq, rate){
+    await this.ensure(rate);
+    if (seq !== this._playSeq) return false;
+    this.el.src = url;
+    this.el.load();
+    await this.el.play();
+    return true;
+  },
+  async _playFile(t, seq){
+    this._fileBusy = true;
+    try {
+      const url = await Files.url(t.fid);
+      if (seq !== this._playSeq) return;
+      let rate = await readFlacRateFromUrl(url);
+      if (seq !== this._playSeq) return;
+      if (rate && (rate < 8000 || rate > 192000)) rate = null;
+      this._fileRate = rate;
+      try { await this._tryPlay(url, seq, rate); return; } catch {}
+      if (seq !== this._playSeq) return;
+      if (rate) { try { await this._tryPlay(url, seq, null); return; } catch {} }
+      if (seq !== this._playSeq) return;
+      await this._playFixed(t, seq, url);
+    } finally { this._fileBusy = false; }
+  },
+  async _playFixed(t, seq, url){
+    if (this._fileFix) throw new Error('fix already tried');
+    this._fileFix = true;
+    Bus.emit('toast', { msg: 'Файл не поддерживается браузером — конвертирую в 16/44.1 прямо в его папке…', type: 'info' });
+    const p = Files.serverPaths.get(t.fid);
+    const r = await fetch('/api/fix?path=' + encodeURIComponent(p));
+    if (!r.ok) { let m = 'Конвертация не удалась'; try { m = (await r.json()).error || m } catch {} throw new Error(m); }
+    const j = await r.json();
+    if (seq !== this._playSeq) return;
+    const tr = byId('tracks', t.id);
+    if (tr) { tr.srate = j.srate || 44100; tr.bitrate = j.bitrate || tr.bitrate; if (j.dur) tr.dur = j.dur; save(); Bus.emit('track'); }
+    await this._tryPlay(j.url, seq, j.rate || 44100);
+    Bus.emit('toast', { msg: 'Готово: файл заменён совместимой копией в той же папке и играет', type: 'ok' });
+  },
   playList(list, i = 0){ if (list.length) this.playTrack(list[i], [...list], i) },
   playAlbum(albumId){ const list = DB.tracks.filter(t => t.album === albumId); this.playList(list, 0) },
 
@@ -369,9 +403,10 @@ export const Player = {
     navigator.mediaSession.setActionHandler('nexttrack', () => this.next());
   },
 
-  fileFail(){
+  fileFail(err){
     const t = this.current; const p = t && Files.serverPaths.get(t.fid);
-    Bus.emit('toast', { msg: 'Браузер не смог воспроизвести файл (кодек не поддерживается). Можно открыть во внешнем плеере.', type: 'err',
+    const code = err && err.code ? ' Код ошибки: ' + err.code + '.' : '';
+    Bus.emit('toast', { msg: 'Браузер не смог воспроизвести файл.' + code + ' Можно открыть во внешнем плеере.', type: 'err',
       action: p ? { label: 'Открыть в MPC-HC', fn: () => {
         fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p }) })
           .then(r => r.json())

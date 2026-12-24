@@ -38,6 +38,7 @@ export const byId = (arr, id) => DB[arr].find(x => x.id === id);
 // слияние дублей альбомов/артистов + перенос тегов + чистка фантомов и дублей треков
 export function normalizeLibrary(){
   let changed = false;
+  for (const t of DB.tracks) if ((t.bitrate || 0) > 20000) { t.bitrate = Math.round(t.bitrate / 1000); changed = true; }
   for (const p of DB.playlists) {
     const r = p.rules; if (!r) continue;
     if (r.all || r.any) { r.tags = [...new Set([...(r.tags || []), ...(r.all || []), ...(r.any || [])])]; delete r.all; delete r.any; changed = true }
@@ -197,6 +198,8 @@ export function renameArtist(id, name){
   const a = byId('artists', id); if (!a) return;
   a.name = name.trim() || a.name; save(); Bus.emit('change');
 }
+export function setArtistBio(id, html){ const a = byId('artists', id); if (!a) return;
+  a.bio = html; save(); Bus.emit('change'); }
 export function patchTrack(id, patch){
   const t = byId('tracks', id); if (!t) return;
   if (patch.title !== undefined) t.title = patch.title;

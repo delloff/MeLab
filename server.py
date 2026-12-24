@@ -1,7 +1,7 @@
 # MeLab — локальный сервер: сканирует папки по пути, читает теги, стримит файлы.
 import http.server, socketserver, json, os, re, threading, webbrowser, sys, mimetypes, subprocess
 import tagwrite
-from urllib.parse import urlparse, parse_qs, unquote
+from urllib.parse import urlparse, parse_qs, unquote, quote
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 ROOTS_FILE = 'roots.json'
@@ -25,6 +25,8 @@ def save_roots(r):
 def norm(p): return os.path.normcase(os.path.abspath(p))
 def allowed(p):
     p = norm(p)
+    tc = norm(os.path.join(os.getcwd(), 'transcode'))
+    if p == tc or p.startswith(tc + os.sep): return True
     for r in load_roots():
         rp = norm(r['path'])
         if p == rp or p.startswith(rp + os.sep): return True
@@ -143,7 +145,8 @@ def audio_info(path):
         elif e=='flac':
             from mutagen.flac import FLAC
             i=FLAC(path).info
-            br=getattr(i,'bitrate',0) or (os.path.getsize(path)*8/(i.length or 1)/1000)
+            br=getattr(i,'bitrate',0)
+            br=br/1000 if br else os.path.getsize(path)*8/(i.length or 1)/1000
             out['bitrate']=int(br); out['srate']=int(i.sample_rate or 0)
         elif e in ('m4a','mp4','aac'):
             from mutagen.mp4 import MP4
@@ -359,6 +362,7 @@ if not FFMPEG:
     import shutil
     FFMPEG=shutil.which('ffmpeg') or ''
 
+_fix_lock=threading.Lock()
 _alac_memo={}
 def is_alac(path):
     k=(path,os.path.getmtime(path))
@@ -477,6 +481,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 info['dirty']=bool(d)
             except Exception: pass
             return self._json(info)
+        if u.path=='/api/fix':
+            p=unquote(q.get('path',[''])[0])
+            if not allowed(p) or not os.path.isfile(p): return self._json({'error':'not allowed'},403)
+            if not FFMPEG: return self._json({'error':'ffmpeg not found'},500)
+            if ext(p)!='flac': return self._json({'error':'in-place fix only for flac'},400)
+            with _fix_lock:
+                d=os.path.dirname(p); base=os.path.splitext(os.path.basename(p))[0]
+                tmp=os.path.join(d,base+'.melab-tmp.flac')
+                r=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-y','-i',p,'-map','0:a','-map','0:v?','-c:a','flac','-sample_fmt','s16','-ar','44100','-ac','2','-c:v','copy',tmp],capture_output=True,timeout=300)
+                if r.returncode!=0 or not os.path.isfile(tmp) or os.path.getsize(tmp)==0:
+                    try: os.remove(tmp)
+                    except Exception: pass
+                    return self._json({'error':r.stderr.decode('utf-8','ignore')[:200] or 'convert failed'},500)
+                os.replace(tmp,p)
+            info=audio_info(p); tg=flac_tags(p)
+            return self._json({'ok':True,'url':'/api/file?path='+quote(p),'rate':44100,'bitrate':info.get('bitrate',0),'srate':info.get('srate',44100),'dur':tg.get('dur',0)})
         if u.path=='/api/db': return self._json(load_lib() or {})
         if u.path=='/api/coverlist':
             out={}

@@ -1,7 +1,7 @@
 // MeLab — интерфейс.
 import { DB, save, Bus, esc, fmt, hrs, uid, byId, artistOf, albumOf, rating, rate, tagsOf, hasTag, albumTags, albumHasTag, toggleTag, setTags,
   addTag, renameTag, mergeTag, delTag, tagCount, createPl, delPl, addToPl, reorderPl, removeFromPl, plTracks, plName,
-  renameAlbum, renameArtist, patchTrack,
+  renameAlbum, renameArtist, setArtistBio, patchTrack,
   toggleFav, addGame, updGame, delGame, addMovie, updMovie, delMovie, delAlbum, delPhoto, startSession, stopSession,
   snap, restore, resetLibrary } from './store.js';
 import { Covers } from './covers.js';
@@ -62,6 +62,7 @@ export const UI = {
   go(h){
     this.route = h.replace(/^#/, '') || '/';
     this.sel.clear();
+    this._bioEdit = null; this._bioDraft = ''; this._bioOpen = null;
     this.closeVideo();
     document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on',
       a.dataset.nav === this.route || (a.dataset.nav !== '/' && this.route.startsWith(a.dataset.nav))));
@@ -209,6 +210,7 @@ export const UI = {
     this.sideStat();
     this.sessionBanner();
     if (page === 'photoalb') this.loadPhotoAlb(id);
+    if (page === 'artist') this.bioFit();
     if (!$('#nowplaying').classList.contains('hidden')) this.renderQueue();
   },
   sideStat(){
@@ -225,9 +227,11 @@ export const UI = {
     const t = Player.current, el = $('#pb-quality');
     if (!el) return;
     if (!t) { el.classList.add('hidden'); return }
-    const br = t.bitrate || (t.fmt === 'flac' ? 985 : t.fmt === 'm4a' ? 256 : 320);
+    let br = t.bitrate || (t.fmt === 'flac' ? 985 : t.fmt === 'm4a' ? 256 : 320);
+    if (br > 20000) br = Math.round(br / 1000);
     const sr = t.srate || 44100;
-    $('#pb-q-text').textContent = br + ' kbps • ' + (sr / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz';
+    const brTxt = br >= 10000 ? (br / 1000).toFixed(1) + ' Mbps' : br + ' kbps';
+    $('#pb-q-text').textContent = brTxt + ' • ' + (sr / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz';
     el.classList.remove('hidden');
     el.classList.toggle('flow', Player.playing);
   },
@@ -300,13 +304,108 @@ export const UI = {
     const tracks = DB.tracks.filter(t => t.artist === id);
     const hrsT = tracks.reduce((s, t) => s + (t.dur || 0), 0) / 3600;
     return `<span class="back-link" data-act="goto" data-h="#/music">${I.back} Музыка</span>
+    <div class="artist-top">
     <div class="artist-hero"><img src="${Covers.src('artist', a)}" alt="">
-      <div><h1>${esc(a.name)}</h1>
+      <div class="ah-main"><h1>${esc(a.name)}</h1>
       <div class="meta">${esc(a.country || '')} ${a.genre ? '· ' + esc(a.genre) : ''} · ${albums.length} альбомов · ${tracks.length} треков · ${hrsT.toFixed(1)} ч</div>
       ${this.tagEditor(a.id)}
       <div class="h-actions"><button class="btn primary" data-act="play-artist" data-id="${a.id}">${I.play} Слушать всё</button>
       <button class="btn" data-act="queue-artist" data-id="${a.id}">${I.queue} В очередь</button></div></div></div>
+    <aside class="ap-bio">${this.artistBio(a)}</aside>
+    </div>
     <div class="grid albums">${albums.map((al, i) => this.albumCard(al, i)).join('')}</div>`;
+  },
+  artistBio(a){
+    if (this._bioEdit === a.id) {
+      const presets = ['#ece9ff','#8f8ab8','#a855f7','#ff3df2','#22d3ee','#ffb020','#34d399','#ff4d6d','#60a5fa','#f472b6','#a3e635','#fb923c'];
+      return `<div class="ah-bio"><div class="bio-editor">
+        <div class="bio-bar">
+          <button class="bio-btn" data-bio-cmd="bold" title="Жирный"><b>B</b></button>
+          <button class="bio-btn" data-bio-cmd="italic" title="Курсив"><i>I</i></button>
+          <button class="bio-btn" data-bio-cmd="underline" title="Подчёркнутый"><u>U</u></button>
+          <button class="bio-btn" data-bio-cmd="strikeThrough" title="Зачёркнутый"><s>S</s></button>
+          <span class="bio-sep"></span>
+          ${presets.map(c => `<button class="swatch" data-bio-color="${c}" style="--c:${c}" title="Цвет текста"></button>`).join('')}
+          <label class="swatch custom bio-custom" title="Свой цвет">+<input type="color" id="bio-color" value="#a855f7"></label>
+          <span class="bio-sep"></span>
+          <button class="bio-btn" data-bio-cmd="insertUnorderedList" title="Маркированный список"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.5" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.5" fill="currentColor" stroke="none"/></svg></button>
+          <button class="bio-btn" data-bio-cmd="insertOrderedList" title="Нумерованный список"><svg viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10"/><text x="3" y="8.5" font-size="7" fill="currentColor" stroke="none">1</text><text x="3" y="14.5" font-size="7" fill="currentColor" stroke="none">2</text><text x="3" y="20.5" font-size="7" fill="currentColor" stroke="none">3</text></svg></button>
+          <button class="bio-btn" data-bio-cmd="createLink" title="Ссылка">${I.link}</button>
+          <button class="bio-btn" data-bio-cmd="clear" title="Убрать формат с выделенного">${I.x}</button>
+          <button class="bio-btn" data-bio-cmd="clearAll" title="Убрать всё форматирование: шрифты, цвета, размеры"><svg viewBox="0 0 24 24"><path d="M5 6h10M10 6v12"/><path d="M16 15l5 5M21 15l-5 5"/></svg></button>
+        </div>
+        <div class="bio-area" id="bio-area" contenteditable="true">${this._bioDraft || ''}</div>
+        <div class="bio-acts"><button class="btn sm ghost" data-act="bio-cancel">Отмена</button>
+        <button class="btn sm primary" data-act="bio-save" data-id="${a.id}">${I.check} Сохранить</button></div>
+      </div></div>`;
+    }
+    const html = this.bioClean(a.bio || '');
+    if (!html.trim()) return `<div class="ah-bio bio-none"><button class="bio-edit-btn" data-act="bio-edit" data-id="${a.id}" title="Добавить описание">${I.edit}</button></div>`;
+    const open = this._bioOpen === a.id;
+    return `<div class="ah-bio"><div class="ah-bio-view ${open ? 'open' : 'clamped'}" id="bio-view">${html}</div>
+      <button class="bio-more hidden" data-act="bio-toggle" data-id="${a.id}" id="bio-more">${open ? '−' : '+'}</button>
+      <button class="bio-edit-btn" data-act="bio-edit" data-id="${a.id}" title="Редактировать описание">${I.edit}</button></div>`;
+  },
+  bioCmd(cmd, val){
+    const ar = $('#bio-area'); if (!ar) return;
+    ar.focus();
+    if (this._bioRange) { const s = getSelection(); s.removeAllRanges(); s.addRange(this._bioRange); }
+    try { document.execCommand('styleWithCSS', false, false); } catch {}
+    if (cmd === 'createLink') {
+      const u = prompt('Адрес ссылки (https://…):', 'https://');
+      if (!u || !/^https?:\/\//i.test(u.trim())) return;
+      document.execCommand('createLink', false, u.trim());
+    } else if (cmd === 'clear') {
+      document.execCommand('removeFormat'); document.execCommand('unlink');
+    } else if (cmd === 'clearAll') {
+      const plain = (ar.innerText || '').replace(/\u00a0/g, ' ');
+      ar.innerHTML = plain.split('\n').map(l => esc(l)).join('<br>');
+      const r = document.createRange(); r.selectNodeContents(ar); r.collapse(false);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r); this._bioRange = r.cloneRange();
+    } else document.execCommand(cmd, false, val || null);
+    this._bioDraft = ar.innerHTML;
+    const s = getSelection(); if (s && s.rangeCount) this._bioRange = s.getRangeAt(0).cloneRange();
+    this.bioBar();
+  },
+  bioBar(){
+    for (const c of ['bold','italic','underline','strikeThrough','insertUnorderedList','insertOrderedList']) {
+      let on = false; try { on = document.queryCommandState(c); } catch {}
+      const b = document.querySelector(`[data-bio-cmd="${c}"]`); if (b) b.classList.toggle('on', on);
+    }
+  },
+  bioFit(){
+    const v = $('#bio-view'), b = $('#bio-more'); if (!v || !b) return;
+    const open = v.classList.contains('open');
+    b.classList.toggle('hidden', !open && v.scrollHeight <= 135);
+  },
+  bioClean(html){
+    const t = document.createElement('template'); t.innerHTML = String(html || '');
+    const OK = { B:1, STRONG:1, I:1, EM:1, U:1, S:1, STRIKE:1, SPAN:1, BR:1, DIV:1, P:1, A:1, FONT:1, UL:1, OL:1, LI:1 };
+    const BAD = /^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|LINK|META|IMG|VIDEO|AUDIO|SVG|FORM|INPUT|BUTTON|TEXTAREA|SELECT)$/;
+    const walk = node => {
+      for (const el of [...node.children]) {
+        walk(el);
+        const tag = el.tagName;
+        if (!OK[tag]) { if (BAD.test(tag)) el.remove(); else el.replaceWith(...el.childNodes); continue; }
+        for (const at of [...el.attributes]) {
+          const n = at.name.toLowerCase();
+          if (tag === 'A' && n === 'href') { if (!/^https?:\/\//i.test(at.value)) el.removeAttribute(at.name); continue; }
+          if (tag === 'FONT' && n === 'color') continue;
+          if (n === 'style') {
+            const keep = ['color','background-color','font-weight','font-style','text-decoration','text-decoration-line','text-decoration-color','text-decoration-style','text-decoration-thickness'];
+            const vals = keep.map(p => [p, el.style.getPropertyValue(p)]).filter(([, v]) => v);
+            el.removeAttribute('style');
+            for (const [p, v] of vals) el.style.setProperty(p, v);
+            continue;
+          }
+          el.removeAttribute(at.name);
+        }
+        if (tag === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
+        if (tag === 'FONT') { const sp = document.createElement('span'); const c = el.getAttribute('color'); if (c) sp.style.color = c; sp.append(...el.childNodes); el.replaceWith(sp); }
+      }
+    };
+    walk(t.content);
+    return t.innerHTML;
   },
   pAlbum(id){
     const a = byId('albums', id); if (!a) return empty('Альбом не найден');
@@ -1277,6 +1376,23 @@ export const UI = {
   },
   // ---------- глобальные события ----------
   bindGlobal(){
+    document.addEventListener('mousedown', e => { if (e.target.closest('[data-bio-cmd],[data-bio-color]')) e.preventDefault(); });
+    document.addEventListener('paste', e => {
+      const ar = document.getElementById('bio-area');
+      if (!ar || !ar.contains(e.target)) return;
+      e.preventDefault();
+      const txt = (e.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, txt);
+      this._bioDraft = ar.innerHTML;
+    });
+    document.addEventListener('click', e => {
+      const c = e.target.closest('[data-bio-cmd]'); if (c) { e.preventDefault(); this.bioCmd(c.dataset.bioCmd); return; }
+      const sw = e.target.closest('[data-bio-color]'); if (sw) { e.preventDefault(); this.bioCmd('foreColor', sw.dataset.bioColor); return; }
+    });
+    document.addEventListener('selectionchange', () => {
+      const ar = document.getElementById('bio-area'); const s = window.getSelection();
+      if (ar && s && s.anchorNode && ar.contains(s.anchorNode)) { this._bioRange = s.rangeCount ? s.getRangeAt(0).cloneRange() : null; this.bioBar(); }
+    });
     document.addEventListener('error', e => {
       const el = e.target;
       if (el && el.tagName === 'IMG' && !el.dataset.fb) { el.dataset.fb = 1; el.src = Covers.album(7, 'MeLab') }
@@ -1326,6 +1442,27 @@ export const UI = {
         case 'mute': stop(); Player.mute(); break;
         case 'fav': stop(); if (Player.current) { toggleFav(Player.current.id); this.updatePlayer() } break;
         case 'np-open': stop(); this.openNP(); break;
+        case 'bio-edit': { stop(); this._bioEdit = id; this._bioDraft = byId('artists', id)?.bio || ''; this.render();
+          setTimeout(() => { const ar = $('#bio-area'); if (ar) { ar.focus(); const r = document.createRange(); r.selectNodeContents(ar); r.collapse(false);
+            const s = getSelection(); s.removeAllRanges(); s.addRange(r); this._bioRange = r.cloneRange(); this.bioBar(); } }, 0); break }
+        case 'bio-cancel': stop(); this._bioEdit = null; this._bioDraft = ''; this.render(); break;
+        case 'bio-save': { stop(); const ar = $('#bio-area'); const html = this.bioClean(ar ? ar.innerHTML : (this._bioDraft || ''));
+          this._bioEdit = null; this._bioDraft = ''; setArtistBio(id, html); this.toast('Описание сохранено', 'ok'); break }
+        case 'bio-toggle': { stop();
+          const v = $('#bio-view'), b = $('#bio-more');
+          if (!v || !b) { this._bioOpen = this._bioOpen === id ? null : id; this.render(); break }
+          const open = this._bioOpen !== id; this._bioOpen = open ? id : null;
+          b.textContent = open ? '−' : '+';
+          const from = v.getBoundingClientRect().height;
+          const to = open ? v.scrollHeight : 133;
+          v.classList.toggle('open', open); v.classList.toggle('clamped', !open);
+          v.style.maxHeight = from + 'px'; void v.offsetHeight;
+          v.style.maxHeight = to + 'px';
+          clearTimeout(this._bioT);
+          this._bioT = setTimeout(() => { v.style.maxHeight = this._bioOpen === id ? 'none' : ''; }, 340);
+          this.bioFit();
+          break }
+        case 'pb-album': { stop(); const cur = Player.current; if (cur) { location.hash = '#/album/' + cur.album; this.closeDrawer(); } break }
         case 'np-close': stop(); this.closeNP(); break;
         case 'np-goto-album': stop(); if (t.dataset.id) { this.closeNP(); location.hash = '#/album/' + t.dataset.id } break;
         case 'q-play': stop(); Player.playTrack(Player.queue[+t.dataset.i], null, +t.dataset.i); break;
@@ -1480,6 +1617,7 @@ export const UI = {
       if (el.id === 'newtag-name' || el.id === 'tag-name') {
         const p = document.getElementById((el.id === 'newtag-name' ? 'newtag-color' : 'tag-color') + '-prev');
         if (p) p.textContent = el.value || 'новый тег'; return }
+      if (el.id === 'bio-area') { this._bioDraft = el.innerHTML; return }
       if (el.id === 'omni') { this.search(el.value); return }
       if (el.dataset.filter !== undefined) { this.f[el.dataset.filter] = el.value;
         clearTimeout(this._ft); this._ft = setTimeout(() => { this.render();
@@ -1494,6 +1632,7 @@ export const UI = {
     });
     document.addEventListener('change', e => {
       const el = e.target;
+      if (el.id === 'bio-color') { this.bioCmd('foreColor', el.value); return }
       if (el.id === 'mpc-exe') { DB.settings.mpcExe = el.value.trim(); save(); return }
       if (el.dataset.taggroup) { const t = byId('tags', el.dataset.taggroup); if (t) { t.group = el.value; save(); Bus.emit('change') } return }
       if (el.dataset.rule !== undefined) {
@@ -1566,13 +1705,18 @@ export const UI = {
     window.addEventListener('pointerup', () => pan = null);
     // клавиатура
     document.addEventListener('keydown', e => {
-      const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '');
+      const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || !!document.activeElement?.isContentEditable;
       if (e.key === 'Escape') {
+        if (this._bioEdit) { this._bioEdit = null; this._bioDraft = ''; this.render(); return; }
         if (document.getElementById('yt-overlay')) this.closeVideo();
         else if (this.cine) this.closeCine(); else if (this.ss) this.closeSS(); else if (this.lb) this.closeLB();
         else if (!$('#nowplaying').classList.contains('hidden')) this.closeNP();
         else { this.closeModal(); this.closeDrawer(); $('#omni-results').classList.remove('open') }
         return;
+      }
+      if (this._bioEdit && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        const ar = $('#bio-area'); setArtistBio(this._bioEdit, this.bioClean(ar ? ar.innerHTML : (this._bioDraft || '')));
+        this._bioEdit = null; this._bioDraft = ''; this.toast('Описание сохранено', 'ok'); return;
       }
       if (typing) return;
       if (this._yt) { this.ytKey(e); return }
