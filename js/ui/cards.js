@@ -40,7 +40,7 @@ export const cards = {
       </div>${coverDrop(m.id)}</div>`;
   },
   gameCard(g, i){
-    return `<div class="card game" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="drawer" data-kind="game" data-id="${g.id}" data-coverdrop="${g.id}">
+    return `<div class="card game" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="goto" data-h="#/game/${g.id}" data-coverdrop="${g.id}">
       <div class="card-cover"><img src="${Covers.src('game', g)}" alt="" loading="lazy">
         ${rateBadge(g.id)}
         <button class="play-fab" data-act="game-play" data-id="${g.id}" title="Играть">${I.play}</button>
@@ -97,7 +97,7 @@ export const cards = {
       <div class="score-row">
         <div class="score-track">
           <span class="score-end left">NS</span>
-          <span class="score-hint" style="opacity:${r ? 0 : 1}">Сдвиньте для оценки&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›</span>
+          <span class="score-hint">Сдвиньте для оценки&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›</span>
           <input type="range" min="0" max="10" step="0.1" value="${r}" data-score="${id}" style="--fill:${r * 10}%">
           <span class="score-end right">10</span>
         </div>
@@ -114,11 +114,11 @@ export const cards = {
     const inp = document.querySelector(`input[data-score="${id}"]`);
     const box = inp && inp.closest('.score-box');
     if (box) {
+      const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
       const big = box.querySelector('.score-big');
-      big.textContent = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
+      big.textContent = txt;
       big.style.color = r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)';
       inp.value = r; inp.style.setProperty('--fill', (r * 10) + '%');
-      box.querySelector('.score-hint').style.opacity = r ? 0 : 1;
     }
   },
   syncGame(gid){
@@ -128,7 +128,13 @@ export const cards = {
       const row = card.querySelector('.card-meta-row');
       if (row) row.innerHTML = `${I.clock}<span>${hrs(g.hours)}</span>${g.last ? `<span style="margin-left:auto">запуск ${new Date(g.last).toLocaleDateString('ru-RU')}</span>` : ''}`;
     }
-    if (this._drawer && this._drawer.kind === 'game' && this._drawer.id === gid) this.drawer('game', gid);
+    if (this.route === '/game/' + gid) {
+      const meta = document.querySelector('.game-hero .meta');
+      if (meta) meta.innerHTML = `${g.year || '—'} · ${esc(g.genre || 'без жанра')} · ${hrs(g.hours)} наиграно${g.last ? ' · запуск ' + new Date(g.last).toLocaleDateString('ru-RU') : ''}`;
+      const kvs = document.querySelectorAll('.settings-grid .panel .d-kv b');
+      if (kvs[0]) kvs[0].textContent = hrs(g.hours);
+      if (kvs[1]) kvs[1].textContent = g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—';
+    }
   },
   albumRateRow(a){
     const r = rating(a.id);

@@ -1,5 +1,5 @@
 // MeLab — drawer, модалки, тосты, подтверждение, undo и редакторы сущностей.
-import { DB, byId, save, Bus, esc, fmt, hrs, createPl, plTracks, plName, addToPl, patchTrack, renameAlbum, renameArtist, albumOf, artistOf, rating, hasTag, toggleTag, addTag, renameTag, mergeTag, addGame, updGame, addMovie, updMovie, snap, restore } from '../store.js';
+import { DB, byId, save, Bus, esc, fmt, createPl, plTracks, plName, addToPl, patchTrack, renameAlbum, renameArtist, albumOf, artistOf, rating, hasTag, toggleTag, addTag, renameTag, mergeTag, addGame, updGame, addMovie, updMovie, snap, restore } from '../store.js';
 import { Player } from '../audio.js';
 import { Files } from '../files.js';
 import { Covers } from '../covers.js';
@@ -26,20 +26,6 @@ export const modals = {
         <div class="d-kv"><span>Прогресс</span><b>${fmt(m.resume || 0)}</b></div>
         <div class="d-kv"><span>Статус</span><b>${m.watched ? 'просмотрен' : 'не просмотрен'}</b></div>
         ${m.path ? `<div class="d-path">${esc(m.path)}</div>` : ''}`;
-    } else {
-      const g = byId('games', id); if (!g) return;
-      inner = `<img class="d-cover" src="${Covers.src('game', g)}" alt="" data-act="cover-pick" data-id="${g.id}">
-        <h2>${esc(g.title)}</h2><div class="d-sub">${g.year || '—'} · ${esc(g.genre || 'без жанра')}</div>
-        ${this.scoreSlider(g.id)}${this.tagEditor(g.id)}
-        <div class="d-acts">
-          <button class="btn primary" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
-          <button class="btn" data-act="copy-exe" data-id="${g.id}">${I.copy} exe</button>
-          <button class="btn" data-act="game-edit" data-id="${g.id}">${I.edit}</button>
-          <button class="btn" data-act="cover-pick" data-id="${g.id}">${I.image}</button>
-        </div>
-        <div class="d-kv"><span>Наиграно</span><b>${hrs(g.hours)}</b></div>
-        <div class="d-kv"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—'}</b></div>
-        ${g.exe ? `<div class="d-path">${esc(g.exe)}</div>` : ''}`;
     }
     root.innerHTML = `<div class="scrim" data-act="drawer-close"></div>
       <div class="drawer"><button class="d-close" data-act="drawer-close">${I.x}</button>${inner}</div>`;

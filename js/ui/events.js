@@ -1,5 +1,5 @@
 // MeLab — глобальные события: делегированные клики, ввод, drag&drop, клавиатура.
-import { DB, save, Bus, byId, fmt, rate, setRatingQuiet, toggleTag, delTag, createPl, plTracks, plName, removeFromPl, reorderPl, toggleFav, startSession, stopSession, delPl, delAlbum, delMovie, resetLibrary, setArtistBio, albumOf, artistOf } from '../store.js';
+import { DB, save, Bus, byId, fmt, rate, setRatingQuiet, toggleTag, delTag, createPl, plTracks, plName, removeFromPl, reorderPl, toggleFav, startSession, stopSession, delPl, delAlbum, delMovie, resetLibrary, setArtistBio, setGameBio, albumOf, artistOf } from '../store.js';
 import { Player } from '../audio.js';
 import { Files } from '../files.js';
 import { Covers } from '../covers.js';
@@ -72,12 +72,12 @@ export const events = {
         case 'fav': stop(); if (Player.current) { toggleFav(Player.current.id); this.updatePlayer() } break;
         case 'np-open': stop(); this.openNP(); break;
         case 'pb-album': { stop(); const cur = Player.current; if (cur) { location.hash = '#/album/' + cur.album; this.closeDrawer(); } break }
-        case 'bio-edit': { stop(); this._bioEdit = id; this._bioDraft = byId('artists', id)?.bio || ''; this.render();
+        case 'bio-edit': { stop(); this._bioKind = t.dataset.kind || 'artist'; this._bioEdit = id; this._bioDraft = byId(this._bioKind === 'game' ? 'games' : 'artists', id)?.bio || ''; this.render();
           setTimeout(() => { const ar = $('#bio-area'); if (ar) { ar.focus(); const r = document.createRange(); r.selectNodeContents(ar); r.collapse(false);
             const s = getSelection(); s.removeAllRanges(); s.addRange(r); this._bioRange = r.cloneRange(); this.bioBar(); } }, 0); break }
         case 'bio-cancel': stop(); this._bioEdit = null; this._bioDraft = ''; this.render(); break;
         case 'bio-save': { stop(); const ar = $('#bio-area'); const html = this.bioClean(ar ? ar.innerHTML : (this._bioDraft || ''));
-          this._bioEdit = null; this._bioDraft = ''; setArtistBio(id, html); this.toast('Описание сохранено', 'ok'); break }
+          this._bioEdit = null; this._bioDraft = ''; (this._bioKind === 'game' ? setGameBio : setArtistBio)(id, html); this.toast('Описание сохранено', 'ok'); break }
         case 'bio-toggle': { stop();
           const v = $('#bio-view'), b = $('#bio-more');
           if (!v || !b) { this._bioOpen = this._bioOpen === id ? null : id; this.render(); break }
@@ -264,11 +264,11 @@ export const events = {
       if (el.dataset.score !== undefined) {
         const v = +el.value;
         const box = el.closest('.score-box');
+        const txt = v ? (v % 1 ? v.toFixed(1) : String(v)) : 'NS';
         const big = box.querySelector('.score-big');
-        big.textContent = v ? (v % 1 ? v.toFixed(1) : String(v)) : 'NS';
+        big.textContent = txt;
         big.style.color = v ? `hsl(${Math.round(v * 12)},85%,60%)` : 'var(--dim)';
         el.style.setProperty('--fill', (v * 10) + '%');
-        box.querySelector('.score-hint').style.opacity = v ? 0 : 1;
         return }
       if (el.dataset.vol !== undefined) { Player.setVol(el.value / 100); el.style.setProperty('--fill', el.value + '%'); return }
       if (el.id === 'cine-seek' && this.cine) { const p = el.value / 1000 * this.cine.dur;
@@ -358,7 +358,7 @@ export const events = {
         return;
       }
       if (this._bioEdit && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-        const ar = $('#bio-area'); setArtistBio(this._bioEdit, this.bioClean(ar ? ar.innerHTML : (this._bioDraft || '')));
+        const ar = $('#bio-area'); (this._bioKind === 'game' ? setGameBio : setArtistBio)(this._bioEdit, this.bioClean(ar ? ar.innerHTML : (this._bioDraft || '')));
         this._bioEdit = null; this._bioDraft = ''; this.toast('Описание сохранено', 'ok'); return;
       }
       if (typing) return;

@@ -204,6 +204,8 @@ export function renameArtist(id, name){
 }
 export function setArtistBio(id, html){ const a = byId('artists', id); if (!a) return;
   a.bio = html; save(); Bus.emit('change'); }
+export function setGameBio(id, html){ const g = byId('games', id); if (!g) return;
+  g.bio = html; save(); Bus.emit('change'); }
 export function patchTrack(id, patch){
   const t = byId('tracks', id); if (!t) return;
   if (patch.title !== undefined) t.title = patch.title;

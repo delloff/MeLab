@@ -28,11 +28,14 @@ export const UI = {
     window.addEventListener('hashchange', () => this.go(location.hash || '#/'));
     this.go(location.hash || '#/');
     this.updatePlayer(); this.updateVol(); this.updateQuality();
+    fetch('/api/session').then(r => r.ok ? r.json() : null).then(j => {
+      if (j && !j.running && DB.session) stopSession();
+    }).catch(() => {});
   },
   go(h){
     this.route = h.replace(/^#/, '') || '/';
     this.sel.clear();
-    this._bioEdit = null; this._bioDraft = ''; this._bioOpen = null;
+    this._bioEdit = null; this._bioDraft = ''; this._bioOpen = null; this._bioKind = 'artist';
     this.closeVideo();
     document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on',
       a.dataset.nav === this.route || (a.dataset.nav !== '/' && this.route.startsWith(a.dataset.nav))));
@@ -52,6 +55,7 @@ export const UI = {
     else if (page === 'photos') html = this.pPhotos();
     else if (page === 'photoalb') html = this.pPhotoAlb(id);
     else if (page === 'games') html = this.pGames();
+    else if (page === 'game') html = this.pGame(id);
     else if (page === 'playlists') { html = this.pPlaylists(); actions = `<button class="btn primary" data-act="pl-create">${I.plus} Плейлист</button>`; }
     else if (page === 'playlist') html = this.pPlaylist(id);
     else if (page === 'tags') { html = this.pTags(); actions = `<button class="btn primary" data-act="tag-create">${I.plus} Тег</button>`; }
@@ -64,7 +68,7 @@ export const UI = {
     this.sideStat();
     this.sessionBanner();
     if (page === 'photoalb') this.loadPhotoAlb(id);
-    if (page === 'artist') this.bioFit();
+    if (page === 'artist' || page === 'game') this.bioFit();
     if (!$('#nowplaying').classList.contains('hidden')) this.renderQueue();
   },
   sideStat(){
@@ -85,13 +89,22 @@ export const UI = {
   },
   fval(key, def){ return this.f[key] ?? def },
   tick(dt){
-    this.tickProgress();
+    this._tpAcc = (this._tpAcc || 0) + dt;
+    if (this._tpAcc >= 0.25) {
+      this._tpAcc = 0;
+      this.tickProgress();
+      if (DB.session) { const el = $('#session-time'); if (el) el.textContent = fmt((Date.now() - DB.session.start) / 1000); }
+    }
     if (!$('#nowplaying').classList.contains('hidden')) Player.drawNP($('#np-viz'));
-    Player.drawMini($('#pb-viz'));
+    if (Player.current || Player.playing) { Player.drawMini($('#pb-viz')); this._vizCleared = false; }
+    else if (!this._vizCleared) {
+      const cv = $('#pb-viz'); const x = cv && cv.getContext('2d');
+      if (x) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cv.width, cv.height); }
+      this._vizCleared = true;
+    }
     this.cineTick(dt);
     this.ssTick(dt);
     if (DB.session) {
-      const el = $('#session-time'); if (el) el.textContent = fmt((Date.now() - DB.session.start) / 1000);
       this._sessPoll = (this._sessPoll || 0) + dt;
       if (this._sessPoll >= 4) {
         this._sessPoll = 0;

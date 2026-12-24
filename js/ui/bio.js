@@ -3,7 +3,9 @@ import { esc } from '../store.js';
 import { I, $ } from './helpers.js';
 
 export const bio = {
-  artistBio(a){
+  artistBio(a){ return this.bioBlock(a, 'artist'); },
+  gameBio(g){ return this.bioBlock(g, 'game'); },
+  bioBlock(a, kind){
     if (this._bioEdit === a.id) {
       const presets = ['#ece9ff','#8f8ab8','#a855f7','#ff3df2','#22d3ee','#ffb020','#34d399','#ff4d6d','#60a5fa','#f472b6','#a3e635','#fb923c'];
       return `<div class="ah-bio"><div class="bio-editor">
@@ -28,11 +30,11 @@ export const bio = {
       </div></div>`;
     }
     const html = this.bioClean(a.bio || '');
-    if (!html.trim()) return `<div class="ah-bio bio-none"><button class="bio-edit-btn" data-act="bio-edit" data-id="${a.id}" title="Добавить описание">${I.edit}</button></div>`;
+    if (!html.trim()) return `<div class="ah-bio bio-none"><button class="bio-edit-btn" data-act="bio-edit" data-id="${a.id}" data-kind="${kind}" title="Добавить описание">${I.edit}</button></div>`;
     const open = this._bioOpen === a.id;
     return `<div class="ah-bio"><div class="ah-bio-view ${open ? 'open' : 'clamped'}" id="bio-view">${html}</div>
       <button class="bio-more hidden" data-act="bio-toggle" data-id="${a.id}" id="bio-more">${open ? '−' : '+'}</button>
-      <button class="bio-edit-btn" data-act="bio-edit" data-id="${a.id}" title="Редактировать описание">${I.edit}</button></div>`;
+      <button class="bio-edit-btn" data-act="bio-edit" data-id="${a.id}" data-kind="${kind}" title="Редактировать описание">${I.edit}</button></div>`;
   },
   bioCmd(cmd, val){
     const ar = $('#bio-area'); if (!ar) return;
