@@ -103,6 +103,10 @@ export const events = {
         case 'shot-open': { stop(); const g = byId('games', id); const sh = g.shots || []; if (!sh.length) break;
           this.lb = { photos: sh.map(d => ({ src: 'shot', data: d, name: 'Скриншот' })), i: +t.dataset.i, scale: 1, tx: 0, ty: 0 };
           document.getElementById('lightbox').classList.remove('hidden'); this.lbShow(); break }
+        case 'bg-pick': stop(); this.bgEditor(id); break;
+        case 'gmenu': stop(); this.gMenu(id, t); break;
+        case 'game-new': stop(); this.gameModal(); break;
+        case 'bg-del': stop(); this.closeBgEditor(); setGameField(id, { bg: '' }); this.toast('Фон удалён — снова обложка', 'info'); break;
         case 'tag-edit': stop(); this.tagEditModal(id); break;
         case 'fchip': { stop(); const k = t.dataset.key;
           this.f[k] = this.f[k] === id ? '' : id; this.render(); break }
@@ -328,6 +332,21 @@ export const events = {
         this.toast('Аудиодорожка: ' + m.audio[m.audioIdx], 'info'); return }
       if (el.id === 'cine-subs' && this.cine) { this.cine.m.subIdx = +el.value; save();
         this.toast('Субтитры: ' + this.cine.m.subs[this.cine.m.subIdx], 'info'); return }
+      if (el.id === 'bgfile' && this._bgPickId && el.files[0]) {
+        const gid = this._bgPickId; const f = el.files[0]; el.value = '';
+        (async () => {
+          try {
+            const bmp = await createImageBitmap(f);
+            const sc = Math.min(1, 1920 / bmp.width);
+            const cv = document.createElement('canvas');
+            cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+            cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+            setGameField(gid, { bg: cv.toDataURL('image/jpeg', .85) });
+            if (this._bgEd) this._bgEd.sync();
+            this.toast('Фон игры обновлён', 'ok');
+          } catch { this.toast('Не удалось прочитать картинку', 'err') }
+        })();
+        return }
       if (el.id === 'coverfile' && this.coverPickId && el.files[0]) {
         Covers.setCustom(this.coverPickId, el.files[0]); Bus.emit('change'); this.toast('Обложка обновлена', 'ok');
         el.value = ''; this.closeDrawer(); return }
@@ -354,6 +373,8 @@ export const events = {
       if (d && this.drag && d.dataset.drag === this.drag.type) { e.preventDefault(); d.classList.add('dragover'); return }
       const c = e.target.closest('[data-coverdrop]');
       if (c && (this.drag?.type === 'cover' || e.dataTransfer.types.includes('Files'))) { e.preventDefault(); c.classList.add('dragover') }
+      const bgz = e.target.closest('[data-bgdrop]');
+      if (bgz && e.dataTransfer.types.includes('Files')) { e.preventDefault(); bgz.classList.add('dragover') }
     });
     document.addEventListener('dragleave', e => { const d = e.target.closest('.dragover'); if (d && !d.contains(e.relatedTarget)) d.classList.remove('dragover') });
     document.addEventListener('drop', e => {
@@ -368,6 +389,24 @@ export const events = {
       if (c && e.dataTransfer.files.length) {
         e.preventDefault(); const f = e.dataTransfer.files[0];
         if (f.type.startsWith('image/')) { Covers.setCustom(c.dataset.coverdrop, f); Bus.emit('change'); this.toast('Обложка применена', 'ok') }
+        this.drag = null;
+      }
+      const bgz = e.target.closest('[data-bgdrop]');
+      if (bgz && e.dataTransfer.files.length) {
+        e.preventDefault(); const f = e.dataTransfer.files[0];
+        if (f.type.startsWith('image/')) {
+          const gid = bgz.dataset.bgdrop;
+          (async () => {
+            const bmp = await createImageBitmap(f);
+            const sc = Math.min(1, 1920 / bmp.width);
+            const cv = document.createElement('canvas');
+            cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+            cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+            setGameField(gid, { bg: cv.toDataURL('image/jpeg', .85) });
+            if (this._bgEd) this._bgEd.sync();
+            this.toast('Фон игры обновлён', 'ok');
+          })();
+        }
         this.drag = null;
       }
     });
@@ -385,6 +424,8 @@ export const events = {
     document.addEventListener('keydown', e => {
       const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '') || !!document.activeElement?.isContentEditable;
       if (e.key === 'Escape') {
+        if (this._gMenu) { this.closeGMenu(); return; }
+        if (this._bgEd) { this.closeBgEditor(); return; }
         if (this._bioEdit) { this._bioEdit = null; this._bioDraft = ''; this.render(); return; }
         if (document.getElementById('yt-overlay')) this.closeVideo();
         else if (this.cine) this.closeCine(); else if (this.ss) this.closeSS(); else if (this.lb) this.closeLB();

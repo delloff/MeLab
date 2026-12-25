@@ -214,6 +214,95 @@ export const modals = {
     document.querySelectorAll(`.swatches[data-colorfor="${id}"] .swatch[data-c]`)
       .forEach(s => s.classList.toggle('on', s.dataset.c === v));
   },
+  gMenu(id, anchor){
+    this.closeGMenu();
+    const el = document.createElement('div');
+    el.className = 'gx-menu'; el.id = 'gx-menu';
+    el.innerHTML = `
+      <button data-act="game-edit" data-id="${id}">${I.edit} Изменить</button>
+      <button data-act="cover-pick" data-id="${id}">${I.image} Обложка</button>
+      <button data-act="bg-pick" data-id="${id}">${I.image} Фон</button>
+      <button data-act="copy-exe" data-id="${id}">${I.copy} Скопировать exe</button>`;
+    document.body.appendChild(el);
+    const r = anchor.getBoundingClientRect();
+    el.style.top = Math.min(innerHeight - el.offsetHeight - 12, r.bottom + 8) + 'px';
+    el.style.left = Math.max(12, Math.min(innerWidth - el.offsetWidth - 12, r.left)) + 'px';
+    this._gMenu = el;
+    el.addEventListener('click', e => { if (e.target.closest('button')) this.closeGMenu() });
+    setTimeout(() => {
+      this._gMenuOut = e => { if (!e.target.closest('.gx-menu') && !e.target.closest('.gx-menubtn')) this.closeGMenu() };
+      document.addEventListener('click', this._gMenuOut);
+    }, 0);
+  },
+  closeGMenu(){
+    this._gMenu = null;
+    if (this._gMenuOut) { document.removeEventListener('click', this._gMenuOut); this._gMenuOut = null }
+    const el = document.getElementById('gx-menu'); if (el) el.remove();
+  },
+  bgEditor(gid){
+    this.closeBgEditor();
+    const g = byId('games', gid); if (!g) return;
+    const st = this._bgEd = { gid, x: g.bgx ?? 100, y: g.bgy ?? 0, z: g.bgz ?? 100 };
+    const el = document.createElement('div');
+    el.className = 'bged'; el.id = 'bged';
+    el.innerHTML = `<div class="bged-head"><b>${I.edit} Кадрирование фона</b>
+        <button class="iconbtn" data-bged="close" title="Закрыть (Esc)">${I.x}</button></div>
+      <div class="bged-prev"><img src="${g.bg || Covers.src('game', g)}" alt=""></div>
+      <label class="bged-row"><span>Позиция X</span><input type="range" min="0" max="100" value="${st.x}" data-bged="x"><b data-bged="xv">${st.x}%</b></label>
+      <label class="bged-row"><span>Позиция Y</span><input type="range" min="0" max="100" value="${st.y}" data-bged="y"><b data-bged="yv">${st.y}%</b></label>
+      <label class="bged-row"><span>Масштаб</span><input type="range" min="50" max="200" step="1" value="${st.z}" data-bged="z"><b data-bged="zv">${st.z}%</b></label>
+      <div class="bged-acts">
+        <button class="btn sm ghost" data-bged="reset">Сбросить</button>
+        <button class="btn sm" data-bged="file">${I.up} Другой файл</button>
+        <button class="btn sm danger" data-act="bg-del" data-id="${gid}">${I.trash} Удалить фон</button>
+        <button class="btn sm primary" data-bged="save">${I.check} Сохранить</button>
+      </div>`;
+    document.body.appendChild(el);
+    const apply = () => {
+      const im = st.z < 100 ? 'var(--gxmask)' : 'none';
+      el.style.setProperty('--imgmask', im);
+      const w = document.querySelector('.gx-bgwrap');
+      if (w) { w.style.setProperty('--bx', st.x + '%'); w.style.setProperty('--by', st.y + '%'); w.style.setProperty('--bz', st.z / 100); w.style.setProperty('--imgmask', im) }
+      const p = el.querySelector('.bged-prev img');
+      if (p) { p.style.objectPosition = st.x + '% ' + st.y + '%'; p.style.transformOrigin = st.x + '% ' + st.y + '%'; p.style.transform = 'scale(' + st.z / 100 + ')' }
+      el.querySelector('[data-bged="xv"]').textContent = st.x + '%';
+      el.querySelector('[data-bged="yv"]').textContent = st.y + '%';
+      el.querySelector('[data-bged="zv"]').textContent = st.z + '%';
+    };
+    st.sync = () => {
+      const gg = byId('games', gid); if (!gg) { this.closeBgEditor(); return }
+      st.x = gg.bgx ?? 100; st.y = gg.bgy ?? 0; st.z = gg.bgz ?? 100;
+      el.querySelector('[data-bged="x"]').value = st.x;
+      el.querySelector('[data-bged="y"]').value = st.y;
+      el.querySelector('[data-bged="z"]').value = st.z;
+      const p = el.querySelector('.bged-prev img'); if (p) p.src = gg.bg || Covers.src('game', gg);
+      apply();
+    };
+    el.addEventListener('input', e => {
+      const k = e.target.dataset.bged; if (!k) return;
+      st[k] = +e.target.value; apply();
+    });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-bged]'); if (!b) return;
+      const k = b.dataset.bged;
+      if (k === 'close') this.closeBgEditor();
+      else if (k === 'reset') {
+        st.x = 100; st.y = 0; st.z = 100;
+        el.querySelector('[data-bged="x"]').value = 100;
+        el.querySelector('[data-bged="y"]').value = 0;
+        el.querySelector('[data-bged="z"]').value = 100;
+        apply();
+      }
+      else if (k === 'file') { this._bgPickId = gid; document.getElementById('bgfile').click() }
+      else if (k === 'save') {
+        const gg = byId('games', gid);
+        if (gg) { gg.bgx = st.x; gg.bgy = st.y; gg.bgz = st.z; save(); Bus.emit('change') }
+        this.closeBgEditor(); this.toast('Кадрирование фона сохранено', 'ok');
+      }
+    });
+    apply();
+  },
+  closeBgEditor(){ this._bgEd = null; const el = document.getElementById('bged'); if (el) el.remove() },
   pathModal(kind){
     const kindName = { music: 'Музыка', movies: 'Фильмы', photos: 'Фото', games: 'Игры' };
     const cur = (DB.settings.roots.find(r => r.kind === kind && r.mode === 'server') || {}).path || '';
@@ -263,7 +352,7 @@ export const modals = {
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
       <button class="btn primary" id="g-save">Сохранить</button></div>`);
     $('#g-save').onclick = () => {
-      const o = { title: $('#g-name').value.trim() || 'Без названия', year: +$('#g-year').value || 0, genre: $('#g-genre').value.trim(), dev: $('#g-dev').value.trim(), exe: $('#g-exe').value.trim() };
+      const o = { title: $('#g-name').value.trim() || 'Без названия', year: +$('#g-year').value || 0, genre: $('#g-genre').value.trim(), dev: $('#g-dev').value.trim(), exe: $('#g-exe').value.trim().replace(/^"+|"+$/g, '') };
       if (g) { updGame(g.id, o); this.toast('Игра обновлена', 'ok') } else { addGame(o); this.toast('Игра добавлена', 'ok') }
       this.closeModal();
     };

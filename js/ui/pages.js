@@ -168,7 +168,8 @@ export const pages = {
     let list = DB.games.filter(g => (!q || g.title.toLowerCase().includes(q)) && (!genre || g.genre === genre) && (!tag || hasTag(g.id, tag)));
     list.sort((a, b) => sort === 'rating' ? rating(b.id) - rating(a.id) : sort === 'title' ? a.title.localeCompare(b.title, 'ru') : sort === 'last' ? (b.last || 0) - (a.last || 0) : (b.hours || 0) - (a.hours || 0));
     return `<div class="page-head"><div><div class="page-title">Игры</div>
-      <div class="page-sub">${DB.games.length} игр · суммарное время · мой рейтинг 1–10 · portable-папки</div></div></div>
+      <div class="page-sub">${DB.games.length} игр · суммарное время · мой рейтинг 1–10 · portable-папки</div></div>
+      <div class="h-actions"><button class="btn primary" data-act="game-new">${I.plus} Игра</button></div></div>
     <div class="filters">
       <input type="text" placeholder="Фильтр…" data-filter="gq" value="${esc(this.fval('gq', ''))}">
       <select data-filter="ggenre"><option value="">Все жанры</option>${genres.map(g => `<option ${g === genre ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
@@ -260,39 +261,50 @@ export const pages = {
     const r = rating(g.id);
     const rtxt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
     const art = Covers.src('game', g);
+    const bg = g.bg || art;
     const shots = g.shots || [];
     const achPc = g.achTotal ? Math.min(100, Math.round((g.achDone || 0) / g.achTotal * 100)) : 0;
-    return `<span class="back-link" data-act="goto" data-h="#/games">${I.back} Игры</span>
-    <div class="g-hero" style="--art:url('${art}')">
-      <div class="g-art"></div>
-      <img class="g-cover" src="${art}" alt="" data-act="cover-pick" data-id="${g.id}" title="Сменить обложку">
-
-      <div class="g-main">
-        <h1>${esc(g.title)}</h1>
-        <div class="g-chips">
-          <span class="g-chip">${g.year || '—'}</span>
-          <span class="g-chip">${esc(g.genre || 'без жанра')}</span>
-          ${g.dev ? `<span class="g-chip">${esc(g.dev)}</span>` : ''}
-          <span class="g-chip">${hrs(g.hours)} наиграно</span>
-        </div>
-        <div class="h-actions">
-          <button class="btn primary" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
-          <button class="btn" data-act="game-edit" data-id="${g.id}">${I.edit} Изменить</button>
-          <button class="btn" data-act="cover-pick" data-id="${g.id}">${I.image} Обложка</button>
-          <button class="btn" data-act="copy-exe" data-id="${g.id}">${I.copy} exe</button>
-          <button class="btn ${DB.favs[g.id] ? 'primary' : ''}" data-act="game-fav" data-id="${g.id}">${I.spark} ${DB.favs[g.id] ? 'В избранном' : 'В избранное'}</button>
-        </div>
-        ${this.tagEditor(g.id)}
-        ${this.scoreSlider(g.id)}
+    return `<div class="gx-hero" data-bgdrop="${g.id}">
+      <div class="gx-bgwrap" style="--bx:${g.bgx ?? 100}%;--by:${g.bgy ?? 0}%;--bz:${(g.bgz ?? 100) / 100};--imgmask:${(g.bgz ?? 100) < 100 ? 'var(--gxmask)' : 'none'}">
+        <img class="gx-pagebg" src="${bg}" alt="" aria-hidden="true">
       </div>
+      <button class="gx-bgpen" data-act="bg-pick" data-id="${g.id}" title="Настроить фон">${I.edit}</button>
+      <div class="gx-in">
+        <div class="gx-left">
+          <span class="gx-backplate" data-act="goto" data-h="#/games">${I.back} Игры</span>
+          <div class="gx-poster" data-act="cover-pick" data-id="${g.id}" data-coverdrop="${g.id}" title="Сменить постер">
+            <img src="${art}" alt="">${coverDrop(g.id)}
+          </div>
+        </div>
+        <div class="gx-main">
+          <h1>${esc(g.title)}</h1>
+          <div class="gx-sub">${g.year ? g.year + ' · ' : ''}${esc(g.genre || 'без жанра')} · ${hrs(g.hours)} наиграно</div>
+          ${this.scoreSlider(g.id)}
+          <div class="gx-row">
+            <button class="btn primary gx-play" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
+            <button class="gx-icobtn" data-act="game-edit" data-id="${g.id}" title="Изменить игру, в т.ч. путь к exe">${I.edit}</button>
+          </div>
+          <div class="gx-src">
+            ${/steam/i.test(g.exe || g.path || '') ? '<span class="gx-badge steam">steam</span>' : ''}
+            ${!g.exe && !g.path ? '<span class="gx-badge dim">нет пути</span>' : ''}
+          </div>
+        </div>
+      </div>
+      <div class="gx-bghint">${I.image} Перетащи картинку сюда — она станет фоном</div>
     </div>
-    <div class="g-stats">
-      <div class="g-stat"><span>Наиграно</span><b>${hrs(g.hours)}</b></div>
-      <div class="g-stat"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—'}</b></div>
-      <div class="g-stat"><span>Жанр</span><b>${esc(g.genre || '—')}</b></div>
-      <div class="g-stat"><span>Разработчик</span><b>${esc(g.dev || '—')}</b></div>
-      <div class="g-stat"><span>Год</span><b>${g.year || '—'}</b></div>
-      <div class="g-path"><div class="d-path">${esc(g.exe || g.path || '—')}</div><button class="btn sm" data-act="copy-exe" data-id="${g.id}">${I.copy}</button></div>
+    <div class="gx-bento">
+      <div class="gx-cell"><span>Наиграно</span><b>${hrs(g.hours)}</b></div>
+      <div class="gx-cell"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—'}</b></div>
+      <div class="gx-cell"><span>Жанр</span><b>${esc(g.genre || '—')}</b></div>
+      <div class="gx-cell"><span>Разработчик</span><b>${esc(g.dev || '—')}</b></div>
+      <div class="gx-cell gx-tags"><span>Тэги</span>
+        <div class="gx-tagrow">${(DB.itemTags[g.id] || []).map(tid => { const t = byId('tags', tid); return t ? `<span class="chip" style="color:${t.color};border-color:${t.color}55;background:${t.color}14">${esc(t.name)}</span>` : '' }).join('') || '<i>нет</i>'}
+          <button class="iconbtn" data-act="tag-edit" data-id="${g.id}" title="Теги игры">${I.edit}</button></div>
+      </div>
+      <div class="gx-cell gx-pathcell"><span>Путь к игре</span>
+        <div class="gx-pathrow"><div class="d-path">${esc(g.exe || g.path || '—')}</div>
+          <button class="btn sm" data-act="copy-exe" data-id="${g.id}" title="Скопировать путь">${I.copy}</button></div>
+      </div>
     </div>
     <div class="g-cols">
       <div class="panel g-notes"><h3>Заметки и впечатления</h3>
@@ -311,7 +323,8 @@ export const pages = {
       ${shots.length ? `<div class="shot-grid">${shots.map((s, i) => `<div class="shot" data-act="shot-open" data-id="${g.id}" data-i="${i}"><img src="${s}" alt=""><button class="shot-x" data-act="shot-del" data-id="${g.id}" data-i="${i}" title="Удалить">${I.x}</button></div>`).join('')}</div>`
         : '<div class="p-sub">Скриншотов пока нет — добавь свои впечатления в картинках.</div>'}
     </div>
-    <input type="file" id="shotfile" class="hidden" accept="image/*" multiple>`;
+    <input type="file" id="shotfile" class="hidden" accept="image/*" multiple>
+    <input type="file" id="bgfile" class="hidden" accept="image/*">`;
   },
   pSettings(){
     const roots = DB.settings.roots;

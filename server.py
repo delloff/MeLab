@@ -342,14 +342,17 @@ def scan_photos(root):
     return {'photoAlbums':[{'name':k,'photos':v} for k,v in al.items()]}
 
 def scan_games(root):
+    LAUNCH={'exe':4,'lnk':3,'bat':2,'cmd':2,'url':1}
     out=[]
     for entry in os.scandir(root):
         if not entry.is_dir(): continue
         best=None; bs=-1
         for f in os.scandir(entry.path):
-            if f.is_file() and ext(f.name)=='exe':
-                sc=f.stat().st_size+(1e12 if entry.name.lower()[:5] in f.name.lower() else 0)
-                if sc>bs: bs=sc; best=f
+            if not f.is_file(): continue
+            e=ext(f.name)
+            if e not in LAUNCH: continue
+            sc=f.stat().st_size+LAUNCH[e]*1e9+(1e12 if entry.name.lower()[:5] in f.name.lower() else 0)
+            if sc>bs: bs=sc; best=f
         if best:
             out.append({'title':entry.name,'exe':best.path,'cover':find_pic(entry.path)})
     return {'games':out}
@@ -433,7 +436,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if body.get('game'):
                 global _game_proc
                 try:
-                    _game_proc = subprocess.Popen([p], cwd=os.path.dirname(p))
+                    p=(body.get('path') or '').strip().strip('"').strip()
+                    if not p or not os.path.isfile(p):
+                        return self._json({'error':'Файл не найден: '+p},404)
+                    e=ext(p)
+                    if e=='lnk':
+                        tgt=args=wd=''
+                        try:
+                            ps=subprocess.run(['powershell','-NoProfile','-Command',
+                                "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s');Write-Output $s.TargetPath;Write-Output $s.Arguments;Write-Output $s.WorkingDirectory"%p.replace("'","''")],
+                                capture_output=True,text=True,timeout=10)
+                            ln=ps.stdout.splitlines()
+                            tgt=ln[0].strip() if ln else ''
+                            args=ln[1].strip() if len(ln)>1 else ''
+                            wd=ln[2].strip() if len(ln)>2 else ''
+                        except Exception: pass
+                        if tgt and os.path.isfile(tgt):
+                            _game_proc=subprocess.Popen((tgt+' '+args).strip(),cwd=wd or os.path.dirname(tgt))
+                        else:
+                            os.startfile(p); _game_proc=None
+                    elif e in ('bat','cmd'):
+                        _game_proc=subprocess.Popen(['cmd','/c',p],cwd=os.path.dirname(p))
+                    elif e=='url':
+                        os.startfile(p); _game_proc=None
+                    else:
+                        _game_proc=subprocess.Popen([p],cwd=os.path.dirname(p))
                     return self._json({'ok':True,'player':'game'})
                 except Exception as e:
                     return self._json({'error':str(e)},500)
