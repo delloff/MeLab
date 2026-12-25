@@ -348,7 +348,7 @@ export const pages = {
       <div class="panel"><h3>MPC-HC (K-Lite)</h3>
         <div class="p-sub">Чтобы MeLab управлял дорожками и субтитрами: в MPC-HC открой <b>View → Options → Player → Web Interface</b> и включи <b>Listen on port</b>. Затем проверь связь:</div>
         <div class="field"><label>Порт веб-интерфейса MPC-HC</label><input type="text" id="mpc-port" value="${DB.settings.mpcPort || 13579}" inputmode="numeric"></div>
-        <div class="field"><label>Путь к mpc-hc64.exe (пусто = найти автоматически)</label><input type="text" id="mpc-exe" value="${esc(DB.settings.mpcExe || '')}" placeholder="C:\Program Files (x86)\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe"></div>
+        <div class="field"><label>Путь к mpc-hc64.exe (пусто = найти автоматически)</label><input type="text" id="mpc-exe" value="${esc(DB.settings.mpcExe || '')}" placeholder="C:\\Program Files (x86)\\K-Lite Codec Pack\\MPC-HC64\\mpc-hc64.exe"></div>
         <button class="btn" data-act="mpc-test">${I.link} Проверить связь</button>
         <div class="p-sub" style="margin-top:14px">Фильмы из подключённой папки открываются в кино-режиме MeLab; для mkv с несколькими дорожками используй MPC-HC — путь к файлу можно скопировать из карточки фильма.</div></div>
       <div class="panel"><h3>Данные</h3>

@@ -217,7 +217,7 @@ export const modals = {
   pathModal(kind){
     const kindName = { music: 'Музыка', movies: 'Фильмы', photos: 'Фото', games: 'Игры' };
     const cur = (DB.settings.roots.find(r => r.kind === kind && r.mode === 'server') || {}).path || '';
-    const ph = { music: 'Z:Music', movies: 'D:Фильмы', photos: 'D:Фото', games: 'D:Игры' }[kind];
+    const ph = { music: 'Z:\\Music', movies: 'D:\\Фильмы', photos: 'D:\\Фото', games: 'D:\\Игры' }[kind];
     this.modal(`<h3>Папка — ${kindName[kind]}</h3>
       <div class="field"><label>Путь к папке на диске</label><input id="srv-path" value="${esc(cur)}" placeholder="${ph}"></div>
       <div class="p-sub">Путь сохранится и будет виден в списке папок. Кнопка обновления синхронизирует её автоматически, без проводника.</div>
@@ -259,7 +259,7 @@ export const modals = {
         <div class="field"><label>Жанр</label><input id="g-genre" value="${g ? esc(g.genre) : ''}" placeholder="RPG, гонки…"></div>
       </div>
       <div class="field"><label>Разработчик</label><input id="g-dev" value="${g ? esc(g.dev || '') : ''}" placeholder="Game Science…"></div>
-      <div class="field"><label>Путь к exe / ярлыку</label><input id="g-exe" value="${g ? esc(g.exe || '') : ''}" placeholder="D:GamesMyGamegame.exe"></div>
+      <div class="field"><label>Путь к exe / ярлыку</label><input id="g-exe" value="${g ? esc(g.exe || '') : ''}" placeholder="D:\\Games\\MyGame\\game.exe"></div>
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
       <button class="btn primary" id="g-save">Сохранить</button></div>`);
     $('#g-save').onclick = () => {
