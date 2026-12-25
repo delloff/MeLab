@@ -327,7 +327,7 @@ export const events = {
         if (m.src !== 'file' && this.cine.playing) Player.startScore(m.seed + m.audioIdx * 17);
         this.toast('Аудиодорожка: ' + m.audio[m.audioIdx], 'info'); return }
       if (el.id === 'cine-subs' && this.cine) { this.cine.m.subIdx = +el.value; save();
-        this.toast('Субтитры: ' + m.subs[this.cine.m.subIdx], 'info'); return }
+        this.toast('Субтитры: ' + this.cine.m.subs[this.cine.m.subIdx], 'info'); return }
       if (el.id === 'coverfile' && this.coverPickId && el.files[0]) {
         Covers.setCustom(this.coverPickId, el.files[0]); Bus.emit('change'); this.toast('Обложка обновлена', 'ok');
         el.value = ''; this.closeDrawer(); return }

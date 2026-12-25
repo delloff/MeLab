@@ -31,6 +31,7 @@ export const Files = {
   async init(){
     for (const arr of [DB.tracks, DB.movies, DB.photos, DB.games])
       for (const it of arr) if (it.mode === 'server' && it.path) this.serverPaths.set(it.fid, it.path);
+    DB.movies.forEach(m => { if (m.subFid && m.subPath) this.serverPaths.set(m.subFid, m.subPath) });
     DB.tracks.forEach(t => { if (t.mode === 'server' && !t.dur) queueDur(t) });
     this.repairServerCovers();
   },
@@ -120,13 +121,17 @@ export const Files = {
   ingestMovies(data, fid){
     for (const m of data.movies || []) {
       const prev = DB.movies.find(x => x.root === fid && x.path === m.path);
-      if (prev) { this.serverPaths.set(prev.fid, m.path); continue }
+      if (prev) { this.serverPaths.set(prev.fid, m.path);
+        if (m.sub) { const sf = prev.subFid || fid + '::' + uid('s'); this.serverPaths.set(sf, m.sub);
+          prev.subFid = sf; prev.subPath = m.sub; prev.subs = ['Внешние (.srt)', 'Выкл'] }
+        else if (prev.subFid) { delete prev.subFid; delete prev.subPath; prev.subs = ['Выкл']; prev.subIdx = 0 }
+        continue }
       const fid2 = fid + '::' + uid('f'); this.serverPaths.set(fid2, m.path);
       const mv = { id: uid('m'), title: m.title, year: 0, dur: 0, genre: '', seed: Math.floor(Math.random() * 9999), resume: 0, watched: false,
         src: 'file', mode: 'server', fid: fid2, root: fid, path: m.path, rel: m.path,
         audio: ['Дорожка 1'], subs: m.sub ? ['Внешние (.srt)', 'Выкл'] : ['Выкл'], audioIdx: 0, subIdx: 0, playable: m.playable };
       if (m.poster) { const pu = '/api/file?path=' + encodeURIComponent(m.poster); mv.cover = pu; Covers.setRemote(mv.id, pu) }
-      if (m.sub) { const sf = fid + '::' + uid('s'); this.serverPaths.set(sf, m.sub); mv.subFid = sf }
+      if (m.sub) { const sf = fid + '::' + uid('s'); this.serverPaths.set(sf, m.sub); mv.subFid = sf; mv.subPath = m.sub }
       DB.movies.push(mv); DB.added[mv.id] = Date.now();
     }
   },

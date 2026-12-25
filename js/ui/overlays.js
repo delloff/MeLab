@@ -43,7 +43,9 @@ export const overlays = {
     return ru.map((t, i) => ({ t: 20 + i * (d - 60) / ru.length, ru: t, en: en[i] }));
   },
   async loadSrt(fid){
-    try { const f = await Files.file(fid); const txt = await f.text();
+    try { const u = await Files.url(fid); const res = await fetch(u); if (!res.ok) throw 0;
+      const buf = await res.arrayBuffer();
+      let txt; try { txt = new TextDecoder('utf-8', { fatal: true }).decode(buf) } catch { txt = new TextDecoder('windows-1251').decode(buf) }
       const cues = []; const blocks = txt.replace(/\r/g, '').split('\n\n');
       for (const b of blocks) { const lines = b.split('\n'); const ti = lines.findIndex(l => l.includes('-->'));
         if (ti < 0) continue;
@@ -51,7 +53,7 @@ export const overlays = {
         const [a, b2] = lines[ti].split('-->');
         cues.push({ a: p(a), b: p(b2), text: lines.slice(ti + 1).join(' ') });
       }
-      this.cine.srt = cues;
+      if (this.cine) this.cine.srt = cues;
     } catch {}
   },
   closeCine(){
