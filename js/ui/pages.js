@@ -329,9 +329,9 @@ export const pages = {
   search(q){
     const box = $('#omni-results');
     q = String(q || '').trim().toLowerCase();
-    if (q.length < 2) { box.classList.remove('open'); return }
+    if (!q || (q.length < 2 && !/^\d+$/.test(q))) { box.classList.remove('open'); return }
     const has = v => String(v ?? '').toLowerCase().includes(q);
-    const digits = /^\d+$/.test(q);
+    const digits = q.length > 1 && /^\d+$/.test(q);
     const groups = [];
     const push = (label, items) => { if (items.length) groups.push(`<div class="omni-group">${label}</div>` + items.join('')) };
     push('Исполнители', DB.artists.filter(a => has(a.name)).slice(0, 4).map(a =>
