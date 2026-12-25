@@ -477,17 +477,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 info['dirty']=bool(d)
             except Exception: pass
             return self._json(info)
-        if u.path=='/api/version':
-            info={'version':'1.0','build':0,'hash':'','dirty':False,'mode':'portable · local'}
-            try:
-                n=subprocess.run(['git','rev-list','--count','HEAD'],capture_output=True,text=True,timeout=5).stdout.strip()
-                h=subprocess.run(['git','rev-parse','--short','HEAD'],capture_output=True,text=True,timeout=5).stdout.strip()
-                d=subprocess.run(['git','status','--porcelain'],capture_output=True,text=True,timeout=5).stdout.strip()
-                if n.isdigit(): info['build']=int(n)
-                if h: info['hash']=h
-                info['dirty']=bool(d)
-            except Exception: pass
-            return self._json(info)
         if u.path=='/api/session':
             global _game_proc
             running = False

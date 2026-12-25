@@ -103,32 +103,6 @@ export const events = {
         case 'shot-open': { stop(); const g = byId('games', id); const sh = g.shots || []; if (!sh.length) break;
           this.lb = { photos: sh.map(d => ({ src: 'shot', data: d, name: 'Скриншот' })), i: +t.dataset.i, scale: 1, tx: 0, ty: 0 };
           document.getElementById('lightbox').classList.remove('hidden'); this.lbShow(); break }
-      if (el.dataset.score !== undefined) { setRatingQuiet(el.dataset.score, +el.value); this.syncScore(el.dataset.score); return }
-      if (el.dataset.gprog !== undefined) { setGameField(el.dataset.gprog, { progress: +el.value }); return }
-      if (el.dataset.gach !== undefined) {
-        const done = +document.getElementById('ach-done').value || 0;
-        const total = +document.getElementById('ach-total').value || 0;
-        setGameField(el.dataset.gach, { achDone: done, achTotal: total });
-        return }
-      if (el.id === 'shotfile' && el.files.length && this._shotGame) {
-        const gid = this._shotGame; const files = [...el.files]; el.value = '';
-        (async () => {
-          const g = byId('games', gid); if (!g) return;
-          const shots = [...(g.shots || [])];
-          for (const f of files) {
-            try {
-              const bmp = await createImageBitmap(f);
-              const sc = Math.min(1, 1280 / bmp.width);
-              const cv = document.createElement('canvas');
-              cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
-              cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-              shots.push(cv.toDataURL('image/jpeg', .82));
-            } catch {}
-          }
-          setGameField(gid, { shots });
-          this.toast('Скриншоты добавлены', 'ok');
-        })();
-        return }
         case 'tag-edit': stop(); this.tagEditModal(id); break;
         case 'fchip': { stop(); const k = t.dataset.key;
           this.f[k] = this.f[k] === id ? '' : id; this.render(); break }
