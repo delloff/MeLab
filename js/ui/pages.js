@@ -1,5 +1,5 @@
 // MeLab — страницы библиотеки.
-import { DB, byId, artistOf, albumOf, esc, fmt, hrs, rating, hasTag, albumHasTag, tagCount, plTracks, plName } from '../store.js';
+import { DB, byId, artistOf, albumOf, esc, fmt, hrs, rating, hasTag, albumHasTag, tagCount, plTracks, plName, tagsForKind } from '../store.js';
 import { Covers } from '../covers.js';
 import { Files } from '../files.js';
 import { I, empty, coverDrop, $ } from './helpers.js';
@@ -62,7 +62,7 @@ export const pages = {
       <input type="text" placeholder="Фильтр по имени…" data-filter="mq" value="${esc(this.fval('mq', ''))}">
       <select data-filter="mgenre"><option value="">Все жанры</option>${genres.map(g => `<option ${g === genre ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
       <select data-filter="msort"><option value="name" ${sort === 'name' ? 'selected' : ''}>По имени</option><option value="albums" ${sort === 'albums' ? 'selected' : ''}>По числу альбомов</option></select>
-      ${DB.tags.map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="mtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
+      ${tagsForKind('music').map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="mtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
     </div>
     ${list.length ? `<div class="grid artists">${list.map((a, i) => this.artistCard(a, i)).join('')}</div>` : empty('Никого не нашлось', 'Измени фильтр или подключи папку с музыкой')}
     ${allAlbums.length && (q || tag || genre) ? `<div class="section-row" style="margin-top:30px"><div class="row-head"><div class="row-title">Альбомы <em>по фильтру</em></div></div>
@@ -125,7 +125,7 @@ export const pages = {
       <select data-filter="vsort"><option value="rating" ${sort === 'rating' ? 'selected' : ''}>По рейтингу</option><option value="year" ${sort === 'year' ? 'selected' : ''}>По году</option><option value="title" ${sort === 'title' ? 'selected' : ''}>По названию</option><option value="recent" ${sort === 'recent' ? 'selected' : ''}>Недавние</option></select>
       <button class="fchip ${watched === 'no' ? 'on' : ''}" data-act="fchip" data-key="vwatched" data-id="no">Непросмотренные</button>
       <button class="fchip ${watched === 'yes' ? 'on' : ''}" data-act="fchip" data-key="vwatched" data-id="yes">Просмотренные</button>
-      ${DB.tags.map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="vtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
+      ${tagsForKind('movies').map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="vtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
     </div>
     ${list.length ? `<div class="grid posters">${list.map((m, i) => this.movieCard(m, i)).join('')}</div>` : empty('Пусто на полке', 'Подключи папку с фильмами или добавь фильм вручную')}`;
   },
@@ -143,9 +143,12 @@ export const pages = {
     ${!DB.photoAlbums.length ? empty('Фотоальбомов пока нет', 'Подключи папку с фото') : ''}`;
   },
   async loadPhotoAlb(id){
+    if (this._photoLoad) return;
+    this._photoLoad = id;
     const photos = DB.photos.filter(p => p.album === id && p.src === 'file');
     for (const p of photos) { try { await Files.url(p.fid) } catch {} }
     if (this.route === '/photoalb/' + id) this.render();
+    setTimeout(() => { this._photoLoad = null; }, 0);
   },
   pPhotoAlb(id){
     const pa = byId('photoAlbums', id); if (!pa) return empty('Альбом не найден');
@@ -170,7 +173,7 @@ export const pages = {
       <input type="text" placeholder="Фильтр…" data-filter="gq" value="${esc(this.fval('gq', ''))}">
       <select data-filter="ggenre"><option value="">Все жанры</option>${genres.map(g => `<option ${g === genre ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
       <select data-filter="gsort"><option value="hours" ${sort === 'hours' ? 'selected' : ''}>По времени</option><option value="rating" ${sort === 'rating' ? 'selected' : ''}>По рейтингу</option><option value="last" ${sort === 'last' ? 'selected' : ''}>По запуску</option><option value="title" ${sort === 'title' ? 'selected' : ''}>По названию</option></select>
-      ${DB.tags.map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="gtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
+      ${tagsForKind('games').map(t => `<button class="fchip ${tag === t.id ? 'on' : ''}" data-act="fchip" data-key="gtag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}
     </div>
     ${list.length ? `<div class="grid games">${list.map((g, i) => this.gameCard(g, i)).join('')}</div>` : empty('Игр пока нет', 'Подключи папку с играми — каждая подпапка станет карточкой')}`;
   },
@@ -187,7 +190,7 @@ export const pages = {
     const r = p.rules || {};
     const genres = [...new Set(DB.albums.map(a => a.genre).filter(Boolean))];
     const editor = p.type === 'smart' ? `<div class="rules-editor" data-pl="${p.id}">
-      <div class="tagpick" style="margin:0">${DB.tags.map(t => `<button class="fchip ${(r.tags || []).includes(t.id) ? 'on' : ''}" data-act="rule-tag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div>
+      <div class="tagpick" style="margin:0">${tagsForKind('music').map(t => `<button class="fchip ${(r.tags || []).includes(t.id) ? 'on' : ''}" data-act="rule-tag" data-id="${t.id}">${esc(t.name)}</button>`).join('')}</div>
       ${(r.tags || []).some(id => !byId('tags', id)?.group) ? `<div class="p-sub" style="color:var(--amber);margin-top:8px">Теги без группы требуются все сразу. Назначь группы в разделе «Теги».</div>` : ''}
     </div>` : '';
     return `<span class="back-link" data-act="goto" data-h="#/playlists">${I.back} Плейлисты</span>
@@ -204,12 +207,23 @@ export const pages = {
       : empty('Пока пусто', p.type === 'smart' ? 'Ослабь правила выше — список обновится сразу' : 'Добавь треки из альбома или через поиск')}`;
   },
   pTags(){
+    const sec = (k, title) => {
+      const list = tagsForKind(k);
+      if (!list.length) return '';
+      return `<div class="section-row"><div class="row-head"><div class="row-title">${title}</div><span class="row-link">${list.length}</span></div>
+        <div class="grid tags">${list.map((t, i) => this.tagCard(t, i)).join('')}</div></div>`;
+    };
     return `<div class="page-head"><div><div class="page-title">Теги</div>
-      <div class="page-sub">Метки для альбомов, треков, фильмов и игр. Клик по тегу — подборка. Умные плейлисты строятся по ним.</div></div></div>
-    <div class="grid tags">${DB.tags.map((t, i) => `<div class="card tag-card" style="animation-delay:${i * 40}ms">
+      <div class="page-sub">Метки раздельно по разделам: музыка, фильмы, игры. Клик по тегу — подборка. Умные плейлисты строятся по музыкальным тегам.</div></div></div>
+    ${sec('music', 'Музыка')}${sec('movies', 'Фильмы')}${sec('games', 'Игры')}
+    ${!DB.tags.length ? empty('Тегов нет', 'Создай первый — например, «ночь» или «драйв»') : ''}`;
+  },
+  tagCard(t, i){
+    const kn = { music: 'музыка', movies: 'фильмы', games: 'игры' };
+    return `<div class="card tag-card" style="animation-delay:${i * 40}ms">
       <div style="display:flex;align-items:center;gap:11px"><span class="tag-dot" style="color:${t.color};background:${t.color}"></span>
         <span class="t-name">${esc(t.name)}</span></div>
-      <div class="t-count">${tagCount(t.id)} объектов</div>
+      <div class="t-count">${tagCount(t.id)} объектов · ${(t.kinds || []).map(k => kn[k] || k).join(', ')}</div>
       <select class="tagsel" data-taggroup="${t.id}" title="Группа тега: внутри группы ИЛИ, между группами И">
         <option value="" ${!t.group ? 'selected' : ''}>свой тег · строгое И</option>
         <option value="genre" ${t.group === 'genre' ? 'selected' : ''}>Жанр</option>
@@ -220,8 +234,7 @@ export const pages = {
         <button class="btn sm" data-act="tag-page" data-id="${t.id}">${I.eye} Подборка</button>
         <button class="btn sm" data-act="tag-edit-modal" data-id="${t.id}">${I.edit}</button>
         <button class="btn sm danger" data-act="tag-del" data-id="${t.id}">${I.trash}</button>
-      </div></div>`).join('')}</div>
-    ${!DB.tags.length ? empty('Тегов нет', 'Создай первый — например, «ночь» или «драйв»') : ''}`;
+      </div></div>`;
   },
   pTag(id){
     const t = byId('tags', id); if (!t) return empty('Тег не найден');
@@ -244,32 +257,62 @@ export const pages = {
   },
   pGame(id){
     const g = byId('games', id); if (!g) return empty('Игра не найдена');
+    const r = rating(g.id);
+    const hue = Math.round(r * 12);
+    const rtxt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
+    const art = Covers.src('game', g);
+    const shots = g.shots || [];
+    const achPc = g.achTotal ? Math.min(100, Math.round((g.achDone || 0) / g.achTotal * 100)) : 0;
     return `<span class="back-link" data-act="goto" data-h="#/games">${I.back} Игры</span>
-    <div class="artist-top">
-    <div class="artist-hero game-hero"><img src="${Covers.src('game', g)}" alt="">
-      <div class="ah-main"><h1>${esc(g.title)}</h1>
-      <div class="meta">${g.year || '—'} · ${esc(g.genre || 'без жанра')} · ${hrs(g.hours)} наиграно${g.last ? ' · запуск ' + new Date(g.last).toLocaleDateString('ru-RU') : ''}</div>
-      ${this.tagEditor(g.id)}
-      <div class="h-actions">
-        <button class="btn primary" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
-        <button class="btn" data-act="copy-exe" data-id="${g.id}">${I.copy} exe</button>
-        <button class="btn" data-act="game-edit" data-id="${g.id}">${I.edit} Изменить</button>
-        <button class="btn" data-act="cover-pick" data-id="${g.id}">${I.image} Обложка</button>
-      </div></div></div>
-    <aside class="ap-bio">${this.gameBio(g)}</aside>
-    </div>
-    <div class="settings-grid">
-      <div class="panel"><h3>Моя оценка</h3>
-        <div class="p-sub">Личная оценка игры: ползунок NS→10 с шагом 0.1. Сохраняется сразу, без перерисовки страницы.</div>
-        ${this.scoreSlider(g.id)}</div>
-      <div class="panel"><h3>Статистика</h3>
-        <div class="d-kv"><span>Наиграно</span><b>${hrs(g.hours)}</b></div>
-        <div class="d-kv"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—'}</b></div>
-        <div class="d-kv"><span>Год</span><b>${g.year || '—'}</b></div>
-        <div class="d-kv"><span>Жанр</span><b>${esc(g.genre || '—')}</b></div>
-        ${g.exe || g.path ? `<div class="d-path">${esc(g.exe || g.path)}</div>` : ''}
+    <div class="g-hero" style="--sh:${hue};--art:url('${art}')">
+      <div class="g-art"></div>
+      <img class="g-cover" src="${art}" alt="" data-act="cover-pick" data-id="${g.id}" title="Сменить обложку">
+      <div class="g-score-card"><span class="lbl">Моя оценка</span><b>${rtxt}</b><small>★ ${r ? rtxt : '—'} / 10</small></div>
+      <div class="g-main">
+        <h1>${esc(g.title)}</h1>
+        <div class="g-chips">
+          <span class="g-chip">${g.year || '—'}</span>
+          <span class="g-chip">${esc(g.genre || 'без жанра')}</span>
+          ${g.dev ? `<span class="g-chip">${esc(g.dev)}</span>` : ''}
+          <span class="g-chip">${hrs(g.hours)} наиграно</span>
+        </div>
+        <div class="h-actions">
+          <button class="btn primary" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
+          <button class="btn" data-act="game-edit" data-id="${g.id}">${I.edit} Изменить</button>
+          <button class="btn" data-act="cover-pick" data-id="${g.id}">${I.image} Обложка</button>
+          <button class="btn" data-act="copy-exe" data-id="${g.id}">${I.copy} exe</button>
+          <button class="btn ${DB.favs[g.id] ? 'primary' : ''}" data-act="game-fav" data-id="${g.id}">${I.spark} ${DB.favs[g.id] ? 'В избранном' : 'В избранное'}</button>
+        </div>
+        ${this.tagEditor(g.id)}
+        ${this.scoreSlider(g.id, true)}
       </div>
-    </div>`;
+    </div>
+    <div class="g-stats">
+      <div class="g-stat"><span>Наиграно</span><b>${hrs(g.hours)}</b></div>
+      <div class="g-stat"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—'}</b></div>
+      <div class="g-stat"><span>Жанр</span><b>${esc(g.genre || '—')}</b></div>
+      <div class="g-stat"><span>Разработчик</span><b>${esc(g.dev || '—')}</b></div>
+      <div class="g-stat"><span>Год</span><b>${g.year || '—'}</b></div>
+      <div class="g-path"><div class="d-path">${esc(g.exe || g.path || '—')}</div><button class="btn sm" data-act="copy-exe" data-id="${g.id}">${I.copy}</button></div>
+    </div>
+    <div class="g-cols">
+      <div class="panel g-notes"><h3>Заметки и впечатления</h3>
+        <div class="p-sub">Моя оценка ★ ${r ? rtxt : '—'} / 10 · описание с форматированием, как у групп</div>
+        ${this.gameBio(g)}</div>
+      <div class="panel g-prog"><h3>Прогресс и достижения</h3>
+        <div class="prow"><input type="range" min="0" max="100" step="1" value="${g.progress || 0}" data-gprog="${g.id}" style="--fill:${g.progress || 0}%"><span class="pval" id="gprog-val">${g.progress || 0}%</span></div>
+        <div class="pbar"><i id="gprog-bar" style="width:${g.progress || 0}%"></i></div>
+        <div class="p-sub">Достижения</div>
+        <div class="g-ach"><input id="ach-done" type="number" min="0" value="${g.achDone || 0}" data-gach="${g.id}"><span class="p-sub">из</span><input id="ach-total" type="number" min="0" value="${g.achTotal || 0}" data-gach="${g.id}"><span class="pval" id="gach-val">${achPc}%</span></div>
+        <div class="pbar"><i id="gach-bar" style="width:${achPc}%"></i></div>
+      </div>
+    </div>
+    <div class="panel g-shots"><div class="row-head" style="margin-bottom:12px"><div class="row-title">Галерея <em>скриншотов</em></div>
+      <button class="btn sm" data-act="shot-add" data-id="${g.id}">${I.plus} Добавить</button></div>
+      ${shots.length ? `<div class="shot-grid">${shots.map((s, i) => `<div class="shot" data-act="shot-open" data-id="${g.id}" data-i="${i}"><img src="${s}" alt=""><button class="shot-x" data-act="shot-del" data-id="${g.id}" data-i="${i}" title="Удалить">${I.x}</button></div>`).join('')}</div>`
+        : '<div class="p-sub">Скриншотов пока нет — добавь свои впечатления в картинках.</div>'}
+    </div>
+    <input type="file" id="shotfile" class="hidden" accept="image/*" multiple>`;
   },
   pSettings(){
     const roots = DB.settings.roots;
@@ -334,12 +377,10 @@ export const pages = {
     const digits = q.length > 1 && /^\d+$/.test(q);
     const groups = [];
     const push = (label, items) => { if (items.length) groups.push(`<div class="omni-group">${label}</div>` + items.join('')) };
+    push('Треки', DB.tracks.filter(t => has(t.title) || (digits && (String(t.no) === q || String(t.year) === q))).slice(0, 8).map(t =>
+      `<div class="omni-item" data-act="omni-play" data-id="${t.id}"><img src="${Covers.src('album', albumOf(t) || { id: t.album, seed: t.seed, title: t.title })}"><span>${esc(t.title)}</span><small>${esc(artistOf(albumOf(t) || {})?.name || '')}</small></div>`));
     push('Исполнители', DB.artists.filter(a => has(a.name)).slice(0, 4).map(a =>
       `<div class="omni-item" data-act="goto" data-h="#/artist/${a.id}"><img src="${Covers.src('artist', a)}"><span>${esc(a.name)}</span><small>артист</small></div>`));
-    push('Альбомы', DB.albums.filter(a => has(a.title) || has(artistOf(a)?.name)).slice(0, 5).map(a =>
-      `<div class="omni-item" data-act="goto" data-h="#/album/${a.id}"><img src="${Covers.src('album', a)}"><span>${esc(a.title)}</span><small>${esc(artistOf(a)?.name || '')}</small></div>`));
-    push('Треки', DB.tracks.filter(t => has(t.title) || (digits && (String(t.no) === q || String(t.year) === q))).slice(0, 6).map(t =>
-      `<div class="omni-item" data-act="omni-play" data-id="${t.id}"><img src="${Covers.src('album', albumOf(t) || { id: t.album, seed: t.seed, title: t.title })}"><span>${esc(t.title)}</span><small>${esc(artistOf(albumOf(t) || {})?.name || '')}</small></div>`));
     push('Фильмы', DB.movies.filter(m => has(m.title) || (digits && String(m.year) === q)).slice(0, 4).map(m =>
       `<div class="omni-item" data-act="drawer" data-kind="movie" data-id="${m.id}"><img src="${Covers.src('poster', m)}"><span>${esc(m.title)}</span><small>фильм</small></div>`));
     push('Игры', DB.games.filter(g => has(g.title)).slice(0, 4).map(g =>

@@ -108,7 +108,7 @@ export const overlays = {
   },
   lbShow(){
     const { photos, i } = this.lb; const p = photos[i];
-    const src = p.src === 'file' ? (Files.urlSync(p.fid) || '') : Covers.src('photo', p);
+    const src = p.src === 'shot' ? p.data : p.src === 'file' ? (Files.urlSync(p.fid) || '') : Covers.src('photo', p);
     const img = $('#lb-img'); img.src = src;
     this.lb.scale = 1; this.lb.tx = 0; this.lb.ty = 0;
     img.style.transform = 'none';

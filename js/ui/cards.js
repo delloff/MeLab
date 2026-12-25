@@ -87,9 +87,16 @@ export const cards = {
       <button class="btn sm" data-act="bulk-queue">${I.queue} В очередь</button>
       <button class="btn sm ghost" data-act="bulk-clear">Снять</button></div>`;
   },
-  scoreSlider(id){
+  scoreSlider(id, wide){
     const r = rating(id);
     const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
+    if (wide) return `<div class="score-box score-wide" style="--sh:${Math.round(r * 12)}">
+      <div class="score-top"><span class="lbl">Моя оценка</span><span class="score-val">${txt}/10</span></div>
+      <div class="score-track wide">
+        <input type="range" min="0" max="10" step="0.1" value="${r}" data-score="${id}" style="--fill:${r * 10}%">
+        <div class="score-ticks">${Array.from({ length: 11 }, (_, i) => `<span>${i}</span>`).join('')}</div>
+      </div>
+    </div>`;
     return `<div class="score-box">
       <div class="score-head"><span class="lbl">Ваша оценка</span>
         <button class="score-undo" data-act="score-reset" data-id="${id}" title="Сбросить оценку (NS)">${I.back}</button></div>
@@ -115,9 +122,13 @@ export const cards = {
     const box = inp && inp.closest('.score-box');
     if (box) {
       const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
+      const hue = Math.round(r * 12);
+      box.style.setProperty('--sh', hue);
       const big = box.querySelector('.score-big');
-      big.textContent = txt;
-      big.style.color = r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)';
+      if (big) { big.textContent = txt; big.style.color = r ? `hsl(${hue},85%,60%)` : 'var(--dim)'; }
+      const val = box.querySelector('.score-val'); if (val) val.textContent = txt + '/10';
+      const card = document.querySelector('.g-score-card');
+      if (card) { card.querySelector('b').textContent = txt; card.querySelector('small').textContent = '★ ' + (r ? txt : '—') + ' / 10'; }
       inp.value = r; inp.style.setProperty('--fill', (r * 10) + '%');
     }
   },

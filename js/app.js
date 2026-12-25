@@ -46,6 +46,18 @@ async function boot(){
     await Promise.race([Covers.loadCustom(), wait(2500)]);
     await Promise.race([Files.init(), wait(3000)]);
     Files.repairCovers().catch(() => {});
+    (async () => {
+      try {
+        const paths = [];
+        for (const arr of [Store.DB.tracks, Store.DB.movies, Store.DB.photos, Store.DB.games])
+          for (const it of arr) if (it.mode === 'server' && it.path) paths.push(it.path);
+        if (!paths.length) return;
+        const r = await fetch('/api/missing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths }) });
+        if (!r.ok) return;
+        const missing = await r.json();
+        if (Store.pruneMissingPaths(missing)) Store.Bus.emit('change');
+      } catch {}
+    })();
     Player.init();
     UI.init();
     fetch('/api/version').then(r => r.ok ? r.json() : null).then(v => {

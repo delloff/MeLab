@@ -1,5 +1,5 @@
 // MeLab — drawer, модалки, тосты, подтверждение, undo и редакторы сущностей.
-import { DB, byId, save, Bus, esc, fmt, createPl, plTracks, plName, addToPl, patchTrack, renameAlbum, renameArtist, albumOf, artistOf, rating, hasTag, toggleTag, addTag, renameTag, mergeTag, addGame, updGame, addMovie, updMovie, snap, restore } from '../store.js';
+import { DB, byId, save, Bus, esc, fmt, createPl, plTracks, plName, addToPl, patchTrack, renameAlbum, renameArtist, albumOf, artistOf, rating, hasTag, toggleTag, addTag, renameTag, mergeTag, addGame, updGame, addMovie, updMovie, snap, restore, tagsForKind, kindOfItem, setTagKinds } from '../store.js';
 import { Player } from '../audio.js';
 import { Files } from '../files.js';
 import { Covers } from '../covers.js';
@@ -129,7 +129,7 @@ export const modals = {
       <div class="field"><label>Тип</label><select id="pl-type"><option value="manual">Ручной — свой порядок треков</option><option value="smart">Умный — по тегам, обновляется сам</option></select></div>`}
       <div id="rules-wrap" class="${pl && !isSmart ? 'hidden' : ''}">
         <div class="field"><label>Теги</label>
-          <div class="tagpick" id="r-tags">${DB.tags.map(t => `<button class="fchip ${this._rd.tags.includes(t.id) ? 'on' : ''}" data-tid="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>
+          <div class="tagpick" id="r-tags">${tagsForKind('music').map(t => `<button class="fchip ${this._rd.tags.includes(t.id) ? 'on' : ''}" data-tid="${t.id}">${esc(t.name)}</button>`).join('')}</div></div>
         <div class="p-sub" id="pl-preview" style="margin-top:4px"></div>
       </div>
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
@@ -178,7 +178,7 @@ export const modals = {
     this._tagEditItem = itemId;
     this.modal(`<h3>Теги объекта</h3>
       <div class="tagpick" style="flex-direction:column;align-items:stretch">
-        ${DB.tags.map(t => `<div class="tagrow">
+        ${tagsForKind(kindOfItem(itemId)).map(t => `<div class="tagrow">
           <button class="fchip ${hasTag(itemId, t.id) ? 'on' : ''}" data-tagtoggle="${t.id}" style="flex:1;text-align:left">${esc(t.name)}</button>
           <button class="iconbtn" data-act="tag-delete-global" data-id="${t.id}" title="Удалить тег из всей библиотеки">${I.trash}</button>
         </div>`).join('')}
@@ -191,7 +191,7 @@ export const modals = {
     document.querySelectorAll('[data-tagtoggle]').forEach(b => b.onclick = () => { toggleTag(itemId, b.dataset.tagtoggle); b.classList.toggle('on') });
     $('#newtag-add').onclick = () => {
       const n = $('#newtag-name').value.trim(); if (!n) return;
-      const t = addTag(n, $('#newtag-color').value); toggleTag(itemId, t.id);
+      const t = addTag(n, $('#newtag-color').value, '', [kindOfItem(itemId)]); toggleTag(itemId, t.id);
       this.closeModal(); this.toast(`Тег «${t.name}» создан и присвоен`, 'ok');
     };
   },
@@ -236,15 +236,18 @@ export const modals = {
           <option value="country" ${t?.group === 'country' ? 'selected' : ''}>Страна</option>
           <option value="mood" ${t?.group === 'mood' ? 'selected' : ''}>Настроение</option>
         </select></div>
+      <div class="field"><label>Разделы, где показывать тег</label>
+        <div class="kindpick" id="tag-kinds">${[['music','Музыка'],['movies','Фильмы'],['games','Игры']].map(([k, lbl]) => `<label class="neon-radio-label"><input type="checkbox" data-kind="${k}" ${(t?.kinds || ['music','movies','games']).includes(k) ? 'checked' : ''}><span class="neon-radio"></span><span class="neon-radio-text">${lbl}</span></label>`).join('')}</div></div>
       ${t ? `<div class="field"><label>Объединить с… (все объекты перейдут)</label><select id="tag-merge"><option value="">— не объединять —</option>${DB.tags.filter(x => x.id !== t.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>` : ''}
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
       <button class="btn primary" id="tag-save">Сохранить</button></div>`);
     $('#tag-save').onclick = () => {
       const n = $('#tag-name').value, c = $('#tag-color').value, g = $('#tag-group').value;
-      if (t) { renameTag(t.id, n, c, g);
+      const kinds = [...document.querySelectorAll('#tag-kinds input:checked')].map(i => i.dataset.kind);
+      if (t) { renameTag(t.id, n, c, g); setTagKinds(t.id, kinds.length ? kinds : (t.kinds || ['music','movies','games']));
         const m = $('#tag-merge').value; if (m) mergeTag(t.id, m);
         this.toast('Тег обновлён', 'ok');
-      } else { if (!n.trim()) return; addTag(n, c, g); this.toast('Тег создан', 'ok') }
+      } else { if (!n.trim()) return; addTag(n, c, g, kinds.length ? kinds : ['music','movies','games']); this.toast('Тег создан', 'ok') }
       this.closeModal();
     };
   },
@@ -255,11 +258,12 @@ export const modals = {
         <div class="field"><label>Год</label><input id="g-year" type="number" value="${g?.year || ''}"></div>
         <div class="field"><label>Жанр</label><input id="g-genre" value="${g ? esc(g.genre) : ''}" placeholder="RPG, гонки…"></div>
       </div>
+      <div class="field"><label>Разработчик</label><input id="g-dev" value="${g ? esc(g.dev || '') : ''}" placeholder="Game Science…"></div>
       <div class="field"><label>Путь к exe / ярлыку</label><input id="g-exe" value="${g ? esc(g.exe || '') : ''}" placeholder="D:GamesMyGamegame.exe"></div>
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
       <button class="btn primary" id="g-save">Сохранить</button></div>`);
     $('#g-save').onclick = () => {
-      const o = { title: $('#g-name').value.trim() || 'Без названия', year: +$('#g-year').value || 0, genre: $('#g-genre').value.trim(), exe: $('#g-exe').value.trim() };
+      const o = { title: $('#g-name').value.trim() || 'Без названия', year: +$('#g-year').value || 0, genre: $('#g-genre').value.trim(), dev: $('#g-dev').value.trim(), exe: $('#g-exe').value.trim() };
       if (g) { updGame(g.id, o); this.toast('Игра обновлена', 'ok') } else { addGame(o); this.toast('Игра добавлена', 'ok') }
       this.closeModal();
     };

@@ -446,6 +446,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self._json({'ok':True,'player':'default'})
             except Exception as e:
                 return self._json({'error':str(e)},500)
+        if u.path=='/api/missing':
+            ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
+            ps=body.get('paths') or []
+            out=[p for p in ps if isinstance(p,str) and not os.path.isfile(p)]
+            return self._json(out)
         if u.path=='/api/writetags':
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
             p=body.get('path',''); fmt=body.get('fmt',''); tags=body.get('tags') or {}

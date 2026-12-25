@@ -35,10 +35,29 @@ export const hrs = n => (Math.round((n || 0) * 10) / 10).toLocaleString('ru-RU')
 export const snap = () => JSON.stringify(DB);
 export function restore(s){ try { DB = JSON.parse(s); save(); Bus.emit('change') } catch {} }
 export const byId = (arr, id) => DB[arr].find(x => x.id === id);
+export const ALL_KINDS = ['music', 'movies', 'games'];
+export const kindOfItem = id => (DB.artists.some(x => x.id === id) || DB.albums.some(x => x.id === id) || DB.tracks.some(x => x.id === id)) ? 'music'
+  : DB.movies.some(x => x.id === id) ? 'movies'
+  : DB.games.some(x => x.id === id) ? 'games' : 'music';
+export const tagsForKind = k => DB.tags.filter(t => (t.kinds && t.kinds.length ? t.kinds : ALL_KINDS).includes(k));
+export function setTagKinds(tid, kinds){ const t = byId('tags', tid); if (!t) return; t.kinds = [...kinds]; save(); Bus.emit('change') }
 // слияние дублей альбомов/артистов + перенос тегов + чистка фантомов и дублей треков
 export function normalizeLibrary(){
   let changed = false;
   for (const t of DB.tracks) if ((t.bitrate || 0) > 20000) { t.bitrate = Math.round(t.bitrate / 1000); changed = true; }
+  if (!DB.tagsKinded) {
+    for (const t of DB.tags) {
+      if (t.kinds && t.kinds.length) continue;
+      const ks = new Set();
+      for (const id of Object.keys(DB.itemTags)) {
+        if (!(DB.itemTags[id] || []).includes(t.id)) continue;
+        ks.add(kindOfItem(id));
+      }
+      t.kinds = ks.size ? [...ks] : [...ALL_KINDS];
+      changed = true;
+    }
+    DB.tagsKinded = true; changed = true;
+  }
   for (const p of DB.playlists) {
     const r = p.rules; if (!r) continue;
     if (r.all || r.any) { r.tags = [...new Set([...(r.tags || []), ...(r.all || []), ...(r.any || [])])]; delete r.all; delete r.any; changed = true }
@@ -188,7 +207,8 @@ export function trackTagsIds(t){
 export function toggleTag(id, tid){ const a = DB.itemTags[id] = DB.itemTags[id] || [];
   const i = a.indexOf(tid); i >= 0 ? a.splice(i, 1) : a.push(tid); save(); Bus.emit('change') }
 export function setTags(id, tids){ DB.itemTags[id] = [...tids]; save(); Bus.emit('change') }
-export function addTag(name, color, group){ const t = { id: uid('tg'), name: name.trim(), color: color || '#a855f7', group: group || '' };
+export function addTag(name, color, group, kinds){ const t = { id: uid('tg'), name: name.trim(), color: color || '#a855f7', group: group || '',
+  kinds: kinds && kinds.length ? [...kinds] : [...ALL_KINDS] };
   DB.tags.push(t); save(); Bus.emit('change'); return t }
 
 export function renameAlbum(id, patch){
@@ -206,6 +226,8 @@ export function setArtistBio(id, html){ const a = byId('artists', id); if (!a) r
   a.bio = html; save(); Bus.emit('change'); }
 export function setGameBio(id, html){ const g = byId('games', id); if (!g) return;
   g.bio = html; save(); Bus.emit('change'); }
+export function setGameField(id, patch){ const g = byId('games', id); if (!g) return;
+  Object.assign(g, patch); save(); Bus.emit('change'); }
 export function patchTrack(id, patch){
   const t = byId('tracks', id); if (!t) return;
   if (patch.title !== undefined) t.title = patch.title;
@@ -291,6 +313,23 @@ export function stopSession(){ if (!DB.session) return 0;
   if (g) { g.hours = (g.hours || 0) + sec / 3600; g.last = Date.now() }
   const gid = DB.session.g;
   DB.session = null; save(); Bus.emit('session', gid); return sec }
+export function pruneMissingPaths(missing){
+  if (!missing || !missing.length) return false;
+  const set = new Set(missing);
+  const gone = x => x.path && set.has(x.path);
+  const tids = new Set(DB.tracks.filter(gone).map(t => t.id));
+  if (!tids.size && !DB.movies.some(gone) && !DB.photos.some(gone) && !DB.games.some(gone)) return false;
+  DB.tracks = DB.tracks.filter(t => !tids.has(t.id));
+  DB.movies = DB.movies.filter(m => !gone(m));
+  DB.photos = DB.photos.filter(p => !gone(p));
+  DB.games = DB.games.filter(g => !gone(g));
+  DB.albums = DB.albums.filter(a => DB.tracks.some(t => t.album === a.id));
+  DB.artists = DB.artists.filter(ar => DB.albums.some(a => a.artist === ar.id));
+  DB.photoAlbums = DB.photoAlbums.filter(pa => DB.photos.some(p => p.album === pa.id));
+  DB.playlists.forEach(p => { if (p.trackIds) p.trackIds = p.trackIds.filter(id => !tids.has(id)); });
+  for (const id of tids) delete DB.ratings[id];
+  save(); return true;
+}
 export function removeDemo(){
   const demo = new Set();
   for (const arr of ['tracks', 'albums', 'artists', 'movies', 'games', 'photos', 'photoAlbums'])

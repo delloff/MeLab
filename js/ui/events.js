@@ -1,5 +1,5 @@
 // MeLab — глобальные события: делегированные клики, ввод, drag&drop, клавиатура.
-import { DB, save, Bus, byId, fmt, rate, setRatingQuiet, toggleTag, delTag, createPl, plTracks, plName, removeFromPl, reorderPl, toggleFav, startSession, stopSession, delPl, delAlbum, delMovie, resetLibrary, setArtistBio, setGameBio, albumOf, artistOf } from '../store.js';
+import { DB, save, Bus, byId, fmt, rate, setRatingQuiet, toggleTag, delTag, createPl, plTracks, plName, removeFromPl, reorderPl, toggleFav, startSession, stopSession, delPl, delAlbum, delMovie, resetLibrary, setArtistBio, setGameBio, setGameField, albumOf, artistOf } from '../store.js';
 import { Player } from '../audio.js';
 import { Files } from '../files.js';
 import { Covers } from '../covers.js';
@@ -97,7 +97,38 @@ export const events = {
         case 'q-play': stop(); Player.playTrack(Player.queue[+t.dataset.i], null, +t.dataset.i); break;
         case 'q-remove': stop(); Player.removeQueue(+t.dataset.i); break;
         case 'rate': stop(); rate(id, +t.dataset.n); break;
+        case 'game-fav': stop(); toggleFav(id); this.render(); break;
+        case 'shot-add': stop(); this._shotGame = id; document.getElementById('shotfile').click(); break;
+        case 'shot-del': { stop(); const g = byId('games', id); const sh = [...(g.shots || [])]; sh.splice(+t.dataset.i, 1); setGameField(id, { shots: sh }); break }
+        case 'shot-open': { stop(); const g = byId('games', id); const sh = g.shots || []; if (!sh.length) break;
+          this.lb = { photos: sh.map(d => ({ src: 'shot', data: d, name: 'Скриншот' })), i: +t.dataset.i, scale: 1, tx: 0, ty: 0 };
+          document.getElementById('lightbox').classList.remove('hidden'); this.lbShow(); break }
       if (el.dataset.score !== undefined) { setRatingQuiet(el.dataset.score, +el.value); this.syncScore(el.dataset.score); return }
+      if (el.dataset.gprog !== undefined) { setGameField(el.dataset.gprog, { progress: +el.value }); return }
+      if (el.dataset.gach !== undefined) {
+        const done = +document.getElementById('ach-done').value || 0;
+        const total = +document.getElementById('ach-total').value || 0;
+        setGameField(el.dataset.gach, { achDone: done, achTotal: total });
+        return }
+      if (el.id === 'shotfile' && el.files.length && this._shotGame) {
+        const gid = this._shotGame; const files = [...el.files]; el.value = '';
+        (async () => {
+          const g = byId('games', gid); if (!g) return;
+          const shots = [...(g.shots || [])];
+          for (const f of files) {
+            try {
+              const bmp = await createImageBitmap(f);
+              const sc = Math.min(1, 1280 / bmp.width);
+              const cv = document.createElement('canvas');
+              cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+              cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+              shots.push(cv.toDataURL('image/jpeg', .82));
+            } catch {}
+          }
+          setGameField(gid, { shots });
+          this.toast('Скриншоты добавлены', 'ok');
+        })();
+        return }
         case 'tag-edit': stop(); this.tagEditModal(id); break;
         case 'fchip': { stop(); const k = t.dataset.key;
           this.f[k] = this.f[k] === id ? '' : id; this.render(); break }
@@ -265,10 +296,20 @@ export const events = {
         const v = +el.value;
         const box = el.closest('.score-box');
         const txt = v ? (v % 1 ? v.toFixed(1) : String(v)) : 'NS';
+        const hue = Math.round(v * 12);
+        box.style.setProperty('--sh', hue);
         const big = box.querySelector('.score-big');
-        big.textContent = txt;
-        big.style.color = v ? `hsl(${Math.round(v * 12)},85%,60%)` : 'var(--dim)';
+        if (big) { big.textContent = txt; big.style.color = v ? `hsl(${hue},85%,60%)` : 'var(--dim)'; }
+        const val = box.querySelector('.score-val'); if (val) val.textContent = txt + '/10';
+        const card = document.querySelector('.g-score-card');
+        if (card) { card.querySelector('b').textContent = txt; card.querySelector('small').textContent = '★ ' + (v ? txt : '—') + ' / 10'; }
         el.style.setProperty('--fill', (v * 10) + '%');
+        return }
+      if (el.dataset.gprog !== undefined) {
+        const v = +el.value;
+        el.style.setProperty('--fill', v + '%');
+        const val = document.getElementById('gprog-val'); if (val) val.textContent = v + '%';
+        const bar = document.getElementById('gprog-bar'); if (bar) bar.style.width = v + '%';
         return }
       if (el.dataset.vol !== undefined) { Player.setVol(el.value / 100); el.style.setProperty('--fill', el.value + '%'); return }
       if (el.id === 'cine-seek' && this.cine) { const p = el.value / 1000 * this.cine.dur;
@@ -278,6 +319,31 @@ export const events = {
     document.addEventListener('change', e => {
       const el = e.target;
       if (el.dataset.score !== undefined) { setRatingQuiet(el.dataset.score, +el.value); this.syncScore(el.dataset.score); return }
+      if (el.dataset.gprog !== undefined) { setGameField(el.dataset.gprog, { progress: +el.value }); return }
+      if (el.dataset.gach !== undefined) {
+        const done = +document.getElementById('ach-done').value || 0;
+        const total = +document.getElementById('ach-total').value || 0;
+        setGameField(el.dataset.gach, { achDone: done, achTotal: total });
+        return }
+      if (el.id === 'shotfile' && el.files.length && this._shotGame) {
+        const gid = this._shotGame; const files = [...el.files]; el.value = '';
+        (async () => {
+          const g = byId('games', gid); if (!g) return;
+          const shots = [...(g.shots || [])];
+          for (const f of files) {
+            try {
+              const bmp = await createImageBitmap(f);
+              const sc = Math.min(1, 1280 / bmp.width);
+              const cv = document.createElement('canvas');
+              cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+              cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+              shots.push(cv.toDataURL('image/jpeg', .82));
+            } catch {}
+          }
+          setGameField(gid, { shots });
+          this.toast('Скриншоты добавлены', 'ok');
+        })();
+        return }
       if (el.id === 'bio-color') { this.bioCmd('foreColor', el.value); return }
       if (el.id === 'mpc-exe') { DB.settings.mpcExe = el.value.trim(); save(); return }
       if (el.dataset.taggroup) { const t = byId('tags', el.dataset.taggroup); if (t) { t.group = el.value; save(); Bus.emit('change') } return }
