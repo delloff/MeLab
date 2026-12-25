@@ -634,10 +634,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .g-hero>*:not(.g-art){position:relative;z-index:1}
 .g-cover{width:190px;height:253px;flex:none;border-radius:14px;object-fit:cover;border:1px solid var(--line2);box-shadow:0 18px 50px rgba(0,0,0,.6);cursor:pointer;transition:.2s}
 .g-cover:hover{transform:scale(1.02);box-shadow:0 18px 50px rgba(0,0,0,.6),var(--glow)}
-.g-score-card{flex:none;width:150px;padding:16px 14px;border-radius:14px;text-align:center;background:linear-gradient(160deg,hsla(var(--sh),70%,40%,.3),hsla(var(--sh),70%,30%,.12));border:1px solid hsla(var(--sh),70%,55%,.4)}
-.g-score-card .lbl{display:block;font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.7px;text-transform:uppercase;margin-bottom:6px}
-.g-score-card b{display:block;font-family:var(--font);font-weight:800;font-size:40px;line-height:1.1;color:hsl(var(--sh),85%,62%)}
-.g-score-card small{font-size:11px;color:var(--muted)}
+
 .g-main{flex:1;min-width:0}
 .g-main h1{font-family:var(--font-d);font-weight:800;font-size:34px;line-height:1.15;margin:2px 0 12px}
 .g-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
@@ -666,16 +663,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .shot:hover .shot-x{opacity:1}
 .shot-x:hover{color:var(--red);border-color:var(--red)}
 .shot-x svg{width:12px;height:12px}
-.score-wide{margin:16px 0 0}
-.score-wide .score-top{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:8px}
-.score-wide .lbl{font-size:11px;color:var(--muted);font-weight:700}
-.score-wide .score-val{font-family:var(--mono);font-size:12px;color:hsl(var(--sh),85%,62%)}
-.score-track.wide{height:34px;border:none;background:transparent;padding:0;border-radius:0;box-shadow:none}
-.score-track.wide:hover{border-color:transparent}
-.score-track.wide input[type=range]{margin:0;height:6px;background:linear-gradient(90deg,hsl(var(--sh),75%,50%) var(--fill,0%),var(--surface2) var(--fill,0%));border-radius:4px}
-.score-track.wide input[type=range]::-webkit-slider-thumb{width:18px;height:18px;border:3px solid hsl(var(--sh),85%,60%);box-shadow:0 0 10px hsla(var(--sh),85%,60%,.6)}
-.score-track.wide input[type=range]::-moz-range-thumb{width:14px;height:14px;border:3px solid hsl(var(--sh),85%,60%);box-shadow:0 0 10px hsla(var(--sh),85%,60%,.6)}
-.score-ticks{position:absolute;left:2px;right:2px;bottom:-6px;display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--dim);pointer-events:none}
+
 @media (max-width:1180px){.g-hero{flex-wrap:wrap}.g-cols{grid-template-columns:1fr}.g-stats{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
 
 /* --- рейтинг: финальная капсула, перекрывает прежние .score-* правила --- */

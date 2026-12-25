@@ -296,13 +296,8 @@ export const events = {
         const v = +el.value;
         const box = el.closest('.score-box');
         const txt = v ? (v % 1 ? v.toFixed(1) : String(v)) : 'NS';
-        const hue = Math.round(v * 12);
-        box.style.setProperty('--sh', hue);
         const big = box.querySelector('.score-big');
-        if (big) { big.textContent = txt; big.style.color = v ? `hsl(${hue},85%,60%)` : 'var(--dim)'; }
-        const val = box.querySelector('.score-val'); if (val) val.textContent = txt + '/10';
-        const card = document.querySelector('.g-score-card');
-        if (card) { card.querySelector('b').textContent = txt; card.querySelector('small').textContent = '★ ' + (v ? txt : '—') + ' / 10'; }
+        if (big) { big.textContent = txt; big.style.color = v ? `hsl(${Math.round(v * 12)},85%,60%)` : 'var(--dim)'; }
         el.style.setProperty('--fill', (v * 10) + '%');
         return }
       if (el.dataset.gprog !== undefined) {

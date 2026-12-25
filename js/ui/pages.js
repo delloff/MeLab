@@ -258,16 +258,15 @@ export const pages = {
   pGame(id){
     const g = byId('games', id); if (!g) return empty('Игра не найдена');
     const r = rating(g.id);
-    const hue = Math.round(r * 12);
     const rtxt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
     const art = Covers.src('game', g);
     const shots = g.shots || [];
     const achPc = g.achTotal ? Math.min(100, Math.round((g.achDone || 0) / g.achTotal * 100)) : 0;
     return `<span class="back-link" data-act="goto" data-h="#/games">${I.back} Игры</span>
-    <div class="g-hero" style="--sh:${hue};--art:url('${art}')">
+    <div class="g-hero" style="--art:url('${art}')">
       <div class="g-art"></div>
       <img class="g-cover" src="${art}" alt="" data-act="cover-pick" data-id="${g.id}" title="Сменить обложку">
-      <div class="g-score-card"><span class="lbl">Моя оценка</span><b>${rtxt}</b><small>★ ${r ? rtxt : '—'} / 10</small></div>
+
       <div class="g-main">
         <h1>${esc(g.title)}</h1>
         <div class="g-chips">
@@ -284,7 +283,7 @@ export const pages = {
           <button class="btn ${DB.favs[g.id] ? 'primary' : ''}" data-act="game-fav" data-id="${g.id}">${I.spark} ${DB.favs[g.id] ? 'В избранном' : 'В избранное'}</button>
         </div>
         ${this.tagEditor(g.id)}
-        ${this.scoreSlider(g.id, true)}
+        ${this.scoreSlider(g.id)}
       </div>
     </div>
     <div class="g-stats">
