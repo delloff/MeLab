@@ -35,6 +35,6 @@ def format_album_folders(root_dir: str, dry_run: bool = True) -> None:
 
 if __name__ == "__main__":
     format_album_folders(
-        root_dir=r"Z:\Music\Lewis Del Mar",
+        root_dir=r"Z:\Music\Arctic Monkeys",
         dry_run=False,  # Сначала запустите так для проверки, затем поменяйте на False
     )

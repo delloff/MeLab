@@ -328,23 +328,25 @@ export const pages = {
   },
   search(q){
     const box = $('#omni-results');
-    q = q.trim().toLowerCase();
+    q = String(q || '').trim().toLowerCase();
     if (q.length < 2) { box.classList.remove('open'); return }
+    const has = v => String(v ?? '').toLowerCase().includes(q);
+    const digits = /^\d+$/.test(q);
     const groups = [];
     const push = (label, items) => { if (items.length) groups.push(`<div class="omni-group">${label}</div>` + items.join('')) };
-    push('Исполнители', DB.artists.filter(a => a.name.toLowerCase().includes(q)).slice(0, 4).map(a =>
+    push('Исполнители', DB.artists.filter(a => has(a.name)).slice(0, 4).map(a =>
       `<div class="omni-item" data-act="goto" data-h="#/artist/${a.id}"><img src="${Covers.src('artist', a)}"><span>${esc(a.name)}</span><small>артист</small></div>`));
-    push('Альбомы', DB.albums.filter(a => a.title.toLowerCase().includes(q)).slice(0, 5).map(a =>
+    push('Альбомы', DB.albums.filter(a => has(a.title) || has(artistOf(a)?.name)).slice(0, 5).map(a =>
       `<div class="omni-item" data-act="goto" data-h="#/album/${a.id}"><img src="${Covers.src('album', a)}"><span>${esc(a.title)}</span><small>${esc(artistOf(a)?.name || '')}</small></div>`));
-    push('Треки', DB.tracks.filter(t => t.title.toLowerCase().includes(q)).slice(0, 6).map(t =>
+    push('Треки', DB.tracks.filter(t => has(t.title) || (digits && (String(t.no) === q || String(t.year) === q))).slice(0, 6).map(t =>
       `<div class="omni-item" data-act="omni-play" data-id="${t.id}"><img src="${Covers.src('album', albumOf(t) || { id: t.album, seed: t.seed, title: t.title })}"><span>${esc(t.title)}</span><small>${esc(artistOf(albumOf(t) || {})?.name || '')}</small></div>`));
-    push('Фильмы', DB.movies.filter(m => m.title.toLowerCase().includes(q)).slice(0, 4).map(m =>
+    push('Фильмы', DB.movies.filter(m => has(m.title) || (digits && String(m.year) === q)).slice(0, 4).map(m =>
       `<div class="omni-item" data-act="drawer" data-kind="movie" data-id="${m.id}"><img src="${Covers.src('poster', m)}"><span>${esc(m.title)}</span><small>фильм</small></div>`));
-    push('Игры', DB.games.filter(g => g.title.toLowerCase().includes(q)).slice(0, 4).map(g =>
+    push('Игры', DB.games.filter(g => has(g.title)).slice(0, 4).map(g =>
       `<div class="omni-item" data-act="goto" data-h="#/game/${g.id}"><img src="${Covers.src('game', g)}"><span>${esc(g.title)}</span><small>игра</small></div>`));
-    push('Плейлисты', DB.playlists.filter(p => p.name.toLowerCase().includes(q)).slice(0, 4).map(p =>
+    push('Плейлисты', DB.playlists.filter(p => has(p.name) || has(plName(p))).slice(0, 4).map(p =>
       `<div class="omni-item" data-act="goto" data-h="#/playlist/${p.id}"><span style="width:34px;text-align:center">${I.list}</span><span>${esc(plName(p))}</span><small>${p.type === 'smart' ? 'умный' : 'ручной'}</small></div>`));
-    push('Теги', DB.tags.filter(t => t.name.toLowerCase().includes(q)).slice(0, 4).map(t =>
+    push('Теги', DB.tags.filter(t => has(t.name)).slice(0, 4).map(t =>
       `<div class="omni-item" data-act="tag-page" data-id="${t.id}"><span class="tag-dot" style="color:${t.color};background:${t.color};margin:0 10px"></span><span>${esc(t.name)}</span><small>тег</small></div>`));
     box.innerHTML = groups.join('') || '<div class="omni-group">Ничего не нашлось</div>';
     box.classList.add('open');
