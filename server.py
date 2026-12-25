@@ -367,6 +367,7 @@ if not FFMPEG:
 
 _fix_lock=threading.Lock()
 _game_proc=None
+_game_img=''
 _alac_memo={}
 def is_alac(path):
     k=(path,os.path.getmtime(path))
@@ -430,40 +431,35 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             save_roots(roots); return self._json(roots)
         if u.path=='/api/play':
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
-            p=body.get('path','')
-            if not p or not os.path.isfile(p) or not allowed(p):
-                return self._json({'error':'Файл не найден или не разрешён: '+str(p)},403)
+            p=(body.get('path') or '').strip().strip('"').strip()
             if body.get('game'):
-                global _game_proc
+                global _game_proc, _game_img
                 try:
-                    p=(body.get('path') or '').strip().strip('"').strip()
                     if not p or not os.path.isfile(p):
                         return self._json({'error':'Файл не найден: '+p},404)
                     e=ext(p)
+                    img=''
                     if e=='lnk':
-                        tgt=args=wd=''
                         try:
                             ps=subprocess.run(['powershell','-NoProfile','-Command',
-                                "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s');Write-Output $s.TargetPath;Write-Output $s.Arguments;Write-Output $s.WorkingDirectory"%p.replace("'","''")],
+                                "(New-Object -ComObject WScript.Shell).CreateShortcut('%s').TargetPath"%p.replace("'","''")],
                                 capture_output=True,text=True,timeout=10)
-                            ln=ps.stdout.splitlines()
-                            tgt=ln[0].strip() if ln else ''
-                            args=ln[1].strip() if len(ln)>1 else ''
-                            wd=ln[2].strip() if len(ln)>2 else ''
+                            tgt=ps.stdout.strip()
+                            if tgt: img=os.path.basename(tgt).lower()
                         except Exception: pass
-                        if tgt and os.path.isfile(tgt):
-                            _game_proc=subprocess.Popen((tgt+' '+args).strip(),cwd=wd or os.path.dirname(tgt))
-                        else:
-                            os.startfile(p); _game_proc=None
-                    elif e in ('bat','cmd'):
-                        _game_proc=subprocess.Popen(['cmd','/c',p],cwd=os.path.dirname(p))
-                    elif e=='url':
-                        os.startfile(p); _game_proc=None
-                    else:
-                        _game_proc=subprocess.Popen([p],cwd=os.path.dirname(p))
+                    elif e=='exe':
+                        img=os.path.basename(p).lower()
+                    try:
+                        os.startfile(p)
+                        _game_proc=None; _game_img=img
+                    except Exception:
+                        _game_proc=subprocess.Popen([p],cwd=os.path.dirname(p),creationflags=0x00000008|0x00000200,stdin=subprocess.DEVNULL)
+                        _game_img=''
                     return self._json({'ok':True,'player':'game'})
                 except Exception as e:
                     return self._json({'error':str(e)},500)
+            if not p or not os.path.isfile(p) or not allowed(p):
+                return self._json({'error':'Файл не найден или не разрешён: '+str(p)},403)
             exe=body.get('exe') or find_player()
             try:
                 if exe and os.path.isfile(exe):
@@ -505,11 +501,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except Exception: pass
             return self._json(info)
         if u.path=='/api/session':
-            global _game_proc
+            global _game_proc, _game_img
             running = False
             if _game_proc is not None:
                 if _game_proc.poll() is None: running = True
                 else: _game_proc = None
+            if not running and _game_img:
+                try:
+                    r=subprocess.run(['tasklist','/FI','IMAGENAME eq '+_game_img,'/NH'],capture_output=True,text=True,timeout=5)
+                    running=_game_img in r.stdout.lower()
+                    if not running: _game_img=''
+                except Exception: _game_img=''
             return self._json({'running':running})
         if u.path=='/api/fix':
             p=unquote(q.get('path',[''])[0])
