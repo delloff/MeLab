@@ -172,7 +172,10 @@ export const events = {
           const proceed = () => {
             startSession(id); this.closeDrawer(); this.toast('Сессия началась — время пошло', 'ok');
             const g = byId('games', id); const gp = g && (g.exe || g.path);
-            if (gp && Files.serverPaths.has(g.fid)) fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: gp, game: true }) }).catch(() => {});
+            if (!gp) { this.toast('Укажи путь к exe в карточке игры (карандаш)', 'err'); return; }
+            fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: gp, game: true }) })
+              .then(r => r.json()).then(j => { if (j && j.error) this.toast('Игра не запустилась: ' + j.error, 'err') })
+              .catch(() => this.toast('Сервер недоступен — запусти start.bat', 'err'));
           };
           if (DB.session) {
             fetch('/api/session').then(r => r.ok ? r.json() : null).then(j => {

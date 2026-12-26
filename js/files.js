@@ -150,9 +150,14 @@ export const Files = {
   },
 
   ingestGames(data, fid){
+    const np = s => String(s || '').replace(/\//g, '\\').toLowerCase();
     for (const g of data.games || []) {
-      const prev = DB.games.find(x => x.root === fid && x.path === g.exe);
-      if (prev) { this.serverPaths.set(prev.fid, g.exe); continue }
+      let prev = DB.games.find(x => x.root === fid && x.path === g.exe);
+      if (!prev) prev = DB.games.find(x => x.src === 'manual' && (np(x.exe) === np(g.exe) || (x.title || '').trim().toLowerCase() === (g.title || '').trim().toLowerCase()));
+      if (prev) {
+        if (!prev.fid) { prev.fid = fid + '::' + uid('g'); prev.root = fid; prev.mode = 'server'; prev.src = 'file'; prev.path = g.exe; prev.rel = g.exe; if (!prev.exe) prev.exe = g.exe }
+        this.serverPaths.set(prev.fid, g.exe); continue
+      }
       const fid2 = fid + '::' + uid('g'); this.serverPaths.set(fid2, g.exe);
       const gm = { id: uid('g'), title: g.title, year: 0, genre: '', seed: Math.floor(Math.random() * 9999), hours: 0, last: 0,
         exe: g.exe, src: 'file', mode: 'server', fid: fid2, root: fid, path: g.exe, rel: g.exe };

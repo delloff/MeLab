@@ -1,7 +1,47 @@
 # MeLab — локальный сервер: сканирует папки по пути, читает теги, стримит файлы.
 import http.server, socketserver, json, os, re, threading, webbrowser, sys, mimetypes, subprocess
-import tagwrite
+import tagwrite, time, ctypes
+from ctypes import wintypes
 from urllib.parse import urlparse, parse_qs, unquote, quote
+
+# Windows API для отслеживания процессов
+kernel32 = ctypes.windll.kernel32
+TH32CS_SNAPPROCESS = 0x2
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", ctypes.c_wchar * 260)
+    ]
+
+def get_all_processes():
+    """Возвращает list of (pid, ppid, name)"""
+    kernel32.CreateToolhelp32Snapshot.restype=wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes=[wintypes.DWORD,wintypes.DWORD]
+    kernel32.Process32FirstW.argtypes=[wintypes.HANDLE,ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32NextW.argtypes=[wintypes.HANDLE,ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.CloseHandle.argtypes=[wintypes.HANDLE]
+    snapshot=kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0)
+    if not snapshot or snapshot==wintypes.HANDLE(-1).value:
+        return []
+    pe=PROCESSENTRY32W()
+    pe.dwSize=ctypes.sizeof(PROCESSENTRY32W)
+    result=[]
+    if kernel32.Process32FirstW(snapshot,ctypes.byref(pe)):
+        while True:
+            result.append((pe.th32ProcessID,pe.th32ParentProcessID,pe.szExeFile))
+            if not kernel32.Process32NextW(snapshot,ctypes.byref(pe)):
+                break
+    kernel32.CloseHandle(snapshot)
+    return result
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 ROOTS_FILE = 'roots.json'
@@ -43,6 +83,11 @@ def find_player():
     for p in MPC_PATHS:
         if os.path.isfile(p): return p
     return ''
+
+def shell_open(p, cwd=None):
+    import ctypes
+    r=ctypes.windll.shell32.ShellExecuteW(None,'open',p,None,cwd,1)
+    if r<=32: raise OSError('ShellExecute code %s'%r)
 
 def sync(b): return (b[0]<<21)|(b[1]<<14)|(b[2]<<7)|b[3]
 def dec(b, enc):
@@ -342,18 +387,27 @@ def scan_photos(root):
 
 def scan_games(root):
     LAUNCH={'exe':4,'lnk':3,'bat':2,'cmd':2,'url':1}
+    SKIP_DIR=re.compile(r'^(_?commonredist|_?redist|redistributables?|directx|vcredist|dotnetfx?|easyanticheat|battleye|support)$',re.I)
+    SKIP_FILE=re.compile(r'^(unins|uninstall|setup|install|vcredist|vc_redist|dxsetup|dxwebsetup|dotnet|oalinst|physx|ue\dprereq|unitycrashhandler|crashpad|crashreport|notification_helper|beservice)',re.I)
     out=[]
     for entry in os.scandir(root):
         if not entry.is_dir(): continue
         best=None; bs=-1
-        for f in os.scandir(entry.path):
-            if not f.is_file(): continue
-            e=ext(f.name)
-            if e not in LAUNCH: continue
-            sc=f.stat().st_size+LAUNCH[e]*1e9+(1e12 if entry.name.lower()[:5] in f.name.lower() else 0)
-            if sc>bs: bs=sc; best=f
+        for dirpath,dirs,files in os.walk(entry.path):
+            rel=os.path.relpath(dirpath,entry.path)
+            depth=0 if rel=='.' else rel.count(os.sep)+1
+            if depth>=5: dirs[:]=[]; continue
+            dirs[:]=[d for d in dirs if not SKIP_DIR.match(d) and not d.startswith('.')]
+            for name in files:
+                e=ext(name)
+                if e not in LAUNCH or SKIP_FILE.match(name): continue
+                p=os.path.join(dirpath,name)
+                try: size=os.path.getsize(p)
+                except OSError: continue
+                sc=size+LAUNCH[e]*1e9-depth*2e9+(1e12 if entry.name.lower()[:5] in name.lower() else 0)
+                if sc>bs: bs=sc; best=p
         if best:
-            out.append({'title':entry.name,'exe':best.path,'cover':find_pic(entry.path)})
+            out.append({'title':entry.name,'exe':best,'cover':find_pic(entry.path)})
     return {'games':out}
 
 # --- ffmpeg + конвертация ALAC в FLAC для проигрывания в браузере ---
@@ -365,8 +419,7 @@ if not FFMPEG:
     FFMPEG=shutil.which('ffmpeg') or ''
 
 _fix_lock=threading.Lock()
-_game_proc=None
-_game_img=''
+_game_root_pids=set()
 _alac_memo={}
 def is_alac(path):
     k=(path,os.path.getmtime(path))
@@ -432,31 +485,34 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
             p=(body.get('path') or '').strip().strip('"').strip()
             if body.get('game'):
-                global _game_proc, _game_img
+                global _game_root_pids
                 try:
                     if not p or not os.path.isfile(p):
                         return self._json({'error':'Файл не найден: '+p},404)
                     e=ext(p)
-                    img=''
-                    if e=='lnk':
-                        try:
-                            ps=subprocess.run(['powershell','-NoProfile','-Command',
-                                "(New-Object -ComObject WScript.Shell).CreateShortcut('%s').TargetPath"%p.replace("'","''")],
-                                capture_output=True,text=True,timeout=10)
-                            tgt=ps.stdout.strip()
-                            if tgt: img=os.path.basename(tgt).lower()
-                        except Exception: pass
-                    elif e=='exe':
-                        img=os.path.basename(p).lower()
+                    before={x[0] for x in get_all_processes()}
                     try:
-                        os.startfile(p)
-                        _game_proc=None; _game_img=img
+                        shell_open(p,os.path.dirname(p) if e in ('exe','bat','cmd') else None)
                     except Exception:
-                        _game_proc=subprocess.Popen([p],cwd=os.path.dirname(p),creationflags=0x00000008|0x00000200,stdin=subprocess.DEVNULL)
-                        _game_img=''
-                    return self._json({'ok':True,'player':'game'})
-                except Exception as e:
-                    return self._json({'error':str(e)},500)
+                        subprocess.Popen([p],cwd=os.path.dirname(p),creationflags=0x00000008|0x00000200,stdin=subprocess.DEVNULL)
+                    time.sleep(1.0)
+                    procs=get_all_processes()
+                    new=[x for x in procs if x[0] not in before]
+                    want=os.path.basename(p).lower()
+                    roots={x[0] for x in new if x[2].lower()==want} or {x[0] for x in new}
+                    children={}
+                    for pid,ppid,name in procs:
+                        children.setdefault(ppid,[]).append(pid)
+                    stack=list(roots); tree=set()
+                    while stack:
+                        pid=stack.pop()
+                        if pid in tree: continue
+                        tree.add(pid)
+                        stack.extend(children.get(pid,[]))
+                    _game_root_pids=tree
+                    return self._json({'ok':True,'player':'game','pids':sorted(tree)[:10]})
+                except Exception as ex:
+                    return self._json({'error':str(ex)},500)
             if not p or not os.path.isfile(p) or not allowed(p):
                 return self._json({'error':'Файл не найден или не разрешён: '+str(p)},403)
             exe=body.get('exe') or find_player()
@@ -500,18 +556,25 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except Exception: pass
             return self._json(info)
         if u.path=='/api/session':
-            global _game_proc, _game_img
-            running = False
-            if _game_proc is not None:
-                if _game_proc.poll() is None: running = True
-                else: _game_proc = None
-            if not running and _game_img:
-                try:
-                    r=subprocess.run(['tasklist','/FI','IMAGENAME eq '+_game_img,'/NH'],capture_output=True,text=True,timeout=5)
-                    running=_game_img in r.stdout.lower()
-                    if not running: _game_img=''
-                except Exception: _game_img=''
-            return self._json({'running':running})
+            global _game_root_pids
+            if not _game_root_pids: return self._json({'running':False})
+            procs=get_all_processes()
+            alive={x[0] for x in procs}
+            children={}
+            for pid,ppid,name in procs:
+                children.setdefault(ppid,[]).append(pid)
+            stack=list(_game_root_pids); tree=set(); running=False
+            while stack:
+                pid=stack.pop()
+                if pid in tree: continue
+                tree.add(pid)
+                if pid in alive: running=True
+                stack.extend(children.get(pid,[]))
+            if running:
+                _game_root_pids=tree
+                return self._json({'running':True})
+            _game_root_pids=set()
+            return self._json({'running':False})
         if u.path=='/api/fix':
             p=unquote(q.get('path',[''])[0])
             if not allowed(p) or not os.path.isfile(p): return self._json({'error':'not allowed'},403)
