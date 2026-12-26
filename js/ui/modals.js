@@ -174,25 +174,34 @@ export const modals = {
       this.toast(`Добавлено в «${byId('playlists', id).name}»`, 'ok');
     });
   },
-  tagEditModal(itemId){
+  tagEditModal(itemId, bulkIds){
     this._tagEditItem = itemId;
-    this.modal(`<h3>Теги объекта</h3>
+    const ids = bulkIds && bulkIds.length ? bulkIds : [itemId];
+    this._tagEditIds = ids;
+    const many = ids.length > 1;
+    const hasAll = tid => ids.every(id => hasTag(id, tid));
+    this.modal(`<h3>${many ? `Теги объектов (${ids.length})` : 'Теги объекта'}</h3>
       <div class="tagpick" style="flex-direction:column;align-items:stretch">
         ${tagsForKind(kindOfItem(itemId)).map(t => `<div class="tagrow">
-          <button class="fchip ${hasTag(itemId, t.id) ? 'on' : ''}" data-tagtoggle="${t.id}" style="flex:1;text-align:left">${esc(t.name)}</button>
+          <button class="fchip ${hasAll(t.id) ? 'on' : ''}" data-tagtoggle="${t.id}" style="flex:1;text-align:left">${esc(t.name)}</button>
           <button class="iconbtn" data-act="tag-delete-global" data-id="${t.id}" title="Удалить тег из всей библиотеки">${I.trash}</button>
         </div>`).join('')}
       </div>
-      <div class="p-sub">Клик по тегу — добавить или убрать его с этого объекта. Корзина справа — удалить тег совсем из библиотеки.</div>
+      <div class="p-sub">${many ? 'Клик по тегу — добавить или убрать его со всех выбранных объектов.' : 'Клик по тегу — добавить или убрать его с этого объекта.'} Корзина справа — удалить тег совсем из библиотеки.</div>
       <div class="field"><label>Новый тег</label><input id="newtag-name" placeholder="например: ночь"></div>
       ${this.colorField('newtag-color', '#a855f7', 'новый тег')}
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Готово</button>
       <button class="btn primary" id="newtag-add">${I.plus} Создать и присвоить</button></div>`);
-    document.querySelectorAll('[data-tagtoggle]').forEach(b => b.onclick = () => { toggleTag(itemId, b.dataset.tagtoggle); b.classList.toggle('on') });
+    document.querySelectorAll('[data-tagtoggle]').forEach(b => b.onclick = () => {
+      const tid = b.dataset.tagtoggle, on = hasAll(tid);
+      ids.forEach(id => { if (hasTag(id, tid) === on) toggleTag(id, tid) });
+      b.classList.toggle('on', !on);
+    });
     $('#newtag-add').onclick = () => {
       const n = $('#newtag-name').value.trim(); if (!n) return;
-      const t = addTag(n, $('#newtag-color').value, '', [kindOfItem(itemId)]); toggleTag(itemId, t.id);
-      this.closeModal(); this.toast(`Тег «${t.name}» создан и присвоен`, 'ok');
+      const t = addTag(n, $('#newtag-color').value, '', [kindOfItem(itemId)]);
+      ids.forEach(id => toggleTag(id, t.id));
+      this.closeModal(); this.toast(many ? `Тег «${t.name}» присвоен ${ids.length} объектам` : `Тег «${t.name}» создан и присвоен`, 'ok');
     };
   },
   colorField(id, val, name){

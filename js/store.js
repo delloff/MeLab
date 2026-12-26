@@ -84,7 +84,8 @@ export function normalizeLibrary(){
   const dirOf = a => {
     const t = DB.tracks.find(x => x.album === a.id && x.rel);
     if (!t) return '';
-    return t.rel.split(/[/]/).slice(0, -1).join('/').replace(/\/(?:cd|disc|диск)\s*\d+$/i, '');
+    const dir = t.rel.replace(/\\/g, '/').split('/').slice(0, -1).join('/');
+    return dir.replace(/\/(?:cd|disc|disk|диск)\s*\d+$/i, '').replace(/\/\d+$/, '');
   };
   const groups = new Map();
   for (const a of DB.albums) {

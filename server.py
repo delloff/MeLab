@@ -266,10 +266,9 @@ def scan_music(root):
                 print('ALAC пропущен (нет ffmpeg):', fn)
                 continue
             t=tags(p)
-            rel=os.path.relpath(p,root); parts=rel.split(os.sep)
-            fi=folder_info(parts[-2]) if len(parts)>=2 else {'artist':'','year':0,'album':''}
-            base=re.sub(r'/\s*\d+$','',dirpath,flags=re.I)
-            base=re.sub(r'[/]\d+$','',base)
+            base=re.sub(r'[\\/]\s*(?:cd|disc|disk|диск)\s*\d+$','',dirpath,flags=re.I)
+            base=re.sub(r'[\\/]\s*\d+$','',base)
+            fi=folder_info(os.path.basename(base)) if os.path.normpath(base)!=os.path.normpath(root) else {'artist':'','year':0,'album':''}
             key=base
             b=buckets.setdefault(key,{'fi':fi,'dir':dirpath,'abase':base,'entries':[],'years':[]})
             y=t.get('year') or 0
@@ -302,7 +301,7 @@ def scan_music(root):
         aa=aa or 'Неизвестный артист'
         title=b['fi'].get('album') or 'Без альбома'
         apic=parent_pic(b['abase'])
-        pic=find_pic(b['dir'])
+        pic=find_pic(b['dir']) or find_pic(b['abase'])
         cover=pic if pic else (b['entries'][0][0] if b['entries'] else None)
         tracks=[]
         for p,t in sorted(b['entries'],key=lambda e:e[1].get('no',0)):

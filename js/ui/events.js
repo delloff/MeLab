@@ -160,7 +160,7 @@ export const events = {
         case 'bulk-clear': stop(); this.sel.clear(); this.render(); break;
         case 'bulk-pl': stop(); this.plPickModal([...this.sel]); break;
         case 'bulk-queue': stop(); [...this.sel].forEach(x => Player.addQueue(x)); this.sel.clear(); this.render(); this.toast('Треки в очереди', 'ok'); break;
-        case 'bulk-tag': stop(); this.tagEditModal([...this.sel][0]); this.toast('Тег применится к первому выбранному; для массового — выдели альбом', 'info'); break;
+        case 'bulk-tag': stop(); this.tagEditModal([...this.sel][0], [...this.sel]); break;
         case 'tag-create': stop(); this.tagModal(); break;
         case 'tag-edit-modal': stop(); this.tagModal(byId('tags', id)); break;
         case 'tag-del': stop(); this.confirm(`Удалить тег «${byId('tags', id).name}»?`, () =>
@@ -227,7 +227,7 @@ export const events = {
           this.undoable('Тег убран с объекта', () => toggleTag(item, tid)); break }
         case 'tag-delete-global': { stop(); const tid = t.dataset.id; const item = this._tagEditItem;
           this.confirm(`Удалить тег «${byId('tags', tid).name}» совсем из библиотеки?`, () =>
-            this.undoable('Тег удалён', () => { delTag(tid); if (item) this.tagEditModal(item) }));
+            this.undoable('Тег удалён', () => { delTag(tid); if (item) this.tagEditModal(item, this._tagEditIds) }));
           break }
         case 'swatch': { stop(); const id = t.closest('.swatches').dataset.colorfor;
           document.getElementById(id).value = t.dataset.c; this.syncColor(id); break }
