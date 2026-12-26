@@ -279,11 +279,12 @@ export const pages = {
         <div class="gx-main">
           <h1>${esc(g.title)}</h1>
           <div class="gx-sub">${g.year ? g.year + ' · ' : ''}${esc(g.genre || 'без жанра')} · ${hrs(g.hours)} наиграно</div>
-          ${this.scoreSlider(g.id)}
+          ${this.scoreSlider(g.id, 'head')}
           <div class="gx-row">
             <button class="btn primary gx-play" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
-            <button class="gx-icobtn" data-act="game-edit" data-id="${g.id}" title="Изменить игру, в т.ч. путь к exe">${I.edit}</button>
           </div>
+          <button class="gx-icobtn gx-editbelow" data-act="game-edit" data-id="${g.id}" title="Изменить игру, в т.ч. путь к exe">${I.edit}</button>
+          ${this.scoreSlider(g.id, 'row')}
           <div class="gx-src">
             ${/steam/i.test(g.exe || g.path || '') ? '<span class="gx-badge steam">steam</span>' : ''}
             ${!g.exe && !g.path ? '<span class="gx-badge dim">нет пути</span>' : ''}
@@ -297,6 +298,8 @@ export const pages = {
       <div class="gx-cell"><span>Последний запуск</span><b>${g.last ? new Date(g.last).toLocaleDateString('ru-RU') : '—'}</b></div>
       <div class="gx-cell"><span>Жанр</span><b>${esc(g.genre || '—')}</b></div>
       <div class="gx-cell"><span>Разработчик</span><b>${esc(g.dev || '—')}</b></div>
+      <div class="gx-cell"><span>Игровой движок</span><b>${esc(g.engine || '—')}</b></div>
+      <div class="gx-cell"><span>Аудиодвижок</span><b>${esc(g.audio || '—')}</b></div>
       <div class="gx-cell gx-tags"><span>Тэги</span>
         <div class="gx-tagrow">${(DB.itemTags[g.id] || []).map(tid => { const t = byId('tags', tid); return t ? `<span class="chip" style="color:${t.color};border-color:${t.color}55;background:${t.color}14">${esc(t.name)}</span>` : '' }).join('') || '<i>нет</i>'}
           <button class="iconbtn" data-act="tag-edit" data-id="${g.id}" title="Теги игры">${I.edit}</button></div>

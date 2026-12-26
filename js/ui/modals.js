@@ -353,15 +353,19 @@ export const modals = {
     this.modal(`<h3>${g ? 'Игра' : 'Новая игра'}</h3>
       <div class="field"><label>Название</label><input id="g-name" value="${g ? esc(g.title) : ''}"></div>
       <div class="field-row">
-        <div class="field"><label>Год</label><input id="g-year" type="number" value="${g?.year || ''}"></div>
+        <div class="field"><label>Год</label><input id="g-year" type="text" inputmode="numeric" value="${g?.year || ''}"></div>
         <div class="field"><label>Жанр</label><input id="g-genre" value="${g ? esc(g.genre) : ''}" placeholder="RPG, гонки…"></div>
       </div>
       <div class="field"><label>Разработчик</label><input id="g-dev" value="${g ? esc(g.dev || '') : ''}" placeholder="Game Science…"></div>
+      <div class="field-row">
+        <div class="field"><label>Игровой движок</label><input id="g-engine" value="${g ? esc(g.engine || '') : ''}" placeholder="Unreal Engine 5…"></div>
+        <div class="field"><label>Аудиодвижок</label><input id="g-audio" value="${g ? esc(g.audio || '') : ''}" placeholder="Wwise, FMOD…"></div>
+      </div>
       <div class="field"><label>Путь к exe / ярлыку</label><input id="g-exe" value="${g ? esc(g.exe || '') : ''}" placeholder="D:\\Games\\MyGame\\game.exe"></div>
       <div class="m-acts"><button class="btn ghost" data-act="modal-close">Отмена</button>
       <button class="btn primary" id="g-save">Сохранить</button></div>`);
     $('#g-save').onclick = () => {
-      const o = { title: $('#g-name').value.trim() || 'Без названия', year: +$('#g-year').value || 0, genre: $('#g-genre').value.trim(), dev: $('#g-dev').value.trim(), exe: $('#g-exe').value.trim().replace(/^"+|"+$/g, '') };
+      const o = { title: $('#g-name').value.trim() || 'Без названия', year: +$('#g-year').value || 0, genre: $('#g-genre').value.trim(), dev: $('#g-dev').value.trim(), engine: $('#g-engine').value.trim(), audio: $('#g-audio').value.trim(), exe: $('#g-exe').value.trim().replace(/^"+|"+$/g, '') };
       if (g) { updGame(g.id, o); this.toast('Игра обновлена', 'ok') } else { addGame(o); this.toast('Игра добавлена', 'ok') }
       this.closeModal();
     };

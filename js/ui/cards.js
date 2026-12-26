@@ -87,22 +87,23 @@ export const cards = {
       <button class="btn sm" data-act="bulk-queue">${I.queue} В очередь</button>
       <button class="btn sm ghost" data-act="bulk-clear">Снять</button></div>`;
   },
-  scoreSlider(id){
+  scoreSlider(id, part){
     const r = rating(id);
     const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
-    return `<div class="score-box">
-      <div class="score-head"><span class="lbl">Ваша оценка</span>
+    const head = `<div class="score-head"><span class="lbl">Ваша оценка</span>
         <button class="score-undo" data-act="score-reset" data-id="${id}" title="Сбросить оценку (NS)">${I.back}</button></div>
-      <div class="score-big" style="color:${r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)'}">${txt}</div>
-      <div class="score-row">
+      <div class="score-big" style="color:${r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)'}">${txt}</div>`;
+    const row = `<div class="score-row">
         <div class="score-track">
           <span class="score-end left">NS</span>
           <span class="score-hint">Сдвиньте для оценки&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›&ensp;›</span>
           <input type="range" min="0" max="10" step="0.1" value="${r}" data-score="${id}" style="--fill:${r * 10}%">
           <span class="score-end right">10</span>
         </div>
-      </div>
-    </div>`;
+      </div>`;
+    if (part === 'head') return head;
+    if (part === 'row') return row;
+    return `<div class="score-box">${head}${row}</div>`;
   },
   syncScore(id){
     const r = rating(id);
@@ -112,7 +113,7 @@ export const cards = {
       b.style.display = r ? '' : 'none';
     });
     const inp = document.querySelector(`input[data-score="${id}"]`);
-    const box = inp && inp.closest('.score-box');
+    const box = inp && (inp.closest('.score-box') || inp.closest('.gx-main') || inp.closest('.drawer'));
     if (box) {
       const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
       const big = box.querySelector('.score-big');
