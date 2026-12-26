@@ -166,6 +166,7 @@ window.__melabFatal = function (msg) {
 window.addEventListener('error', function (e) { window.__melabFatal(e.message + (e.filename ? ' · ' + e.filename.split('/').pop() + ':' + e.lineno : '')) });
 window.addEventListener('unhandledrejection', function (e) { window.__melabFatal(e.reason && e.reason.message ? e.reason.message : String(e.reason)) });
 </script>
+<script type="module" src="js/multiout.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

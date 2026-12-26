@@ -275,6 +275,7 @@ export const pages = {
           <div class="gx-poster" data-act="cover-pick" data-id="${g.id}" data-coverdrop="${g.id}" title="Сменить постер">
             <img src="${art}" alt="">${coverDrop(g.id)}
           </div>
+          <button class="gx-icobtn gx-editbelow" data-act="game-edit" data-id="${g.id}" title="Изменить игру, в т.ч. путь к exe">${I.edit}</button>
         </div>
         <div class="gx-main">
           <h1>${esc(g.title)}</h1>
@@ -283,8 +284,6 @@ export const pages = {
           <div class="gx-row">
             <button class="btn primary gx-play" data-act="game-play" data-id="${g.id}">${I.play} Играть</button>
           </div>
-          <button class="gx-icobtn gx-editbelow" data-act="game-edit" data-id="${g.id}" title="Изменить игру, в т.ч. путь к exe">${I.edit}</button>
-          ${this.scoreSlider(g.id, 'row')}
           <div class="gx-src">
             ${/steam/i.test(g.exe || g.path || '') ? '<span class="gx-badge steam">steam</span>' : ''}
             ${!g.exe && !g.path ? '<span class="gx-badge dim">нет пути</span>' : ''}

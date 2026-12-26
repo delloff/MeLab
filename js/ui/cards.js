@@ -87,12 +87,15 @@ export const cards = {
       <button class="btn sm" data-act="bulk-queue">${I.queue} В очередь</button>
       <button class="btn sm ghost" data-act="bulk-clear">Снять</button></div>`;
   },
+  reaction(id, r){
+    const e = !r ? '😶' : r < 2 ? '😡' : r < 4 ? '😞' : r < 6 ? '😐' : r < 8 ? '🙂' : r < 9 ? '😄' : '🤩';
+    return `<span class="score-react" data-scorereact="${id}" title="Реакция на оценку">${e}</span>`;
+  },
   scoreSlider(id, part){
     const r = rating(id);
     const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
-    const head = `<div class="score-head"><span class="lbl">Ваша оценка</span>
-        <button class="score-undo" data-act="score-reset" data-id="${id}" title="Сбросить оценку (NS)">${I.back}</button></div>
-      <div class="score-big" style="color:${r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)'}">${txt}</div>`;
+    const head = `<div class="score-head"><span class="lbl">Ваша оценка</span>${this.reaction(id, r)}</div>
+      <div class="score-big" data-scorebig="${id}" style="color:${r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)'}">${txt}</div>`;
     const row = `<div class="score-row">
         <div class="score-track">
           <span class="score-end left">NS</span>
@@ -100,6 +103,7 @@ export const cards = {
           <input type="range" min="0" max="10" step="0.1" value="${r}" data-score="${id}" style="--fill:${r * 10}%">
           <span class="score-end right">10</span>
         </div>
+        <button class="score-undo" data-act="score-reset" data-id="${id}" title="Сбросить оценку (NS)">${I.back}</button>
       </div>`;
     if (part === 'head') return head;
     if (part === 'row') return row;
@@ -107,19 +111,17 @@ export const cards = {
   },
   syncScore(id){
     const r = rating(id);
+    const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
+    const col = r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)';
     document.querySelectorAll(`[data-ratebadge="${id}"]`).forEach(b => {
       b.textContent = '★ ' + (r % 1 ? r.toFixed(1) : r);
       b.classList.toggle('hi', r >= 9);
       b.style.display = r ? '' : 'none';
     });
+    document.querySelectorAll(`[data-scorebig="${id}"]`).forEach(el => { el.textContent = txt; el.style.color = col; });
+    document.querySelectorAll(`[data-scorereact="${id}"]`).forEach(el => { el.outerHTML = this.reaction(id, r); });
     const inp = document.querySelector(`input[data-score="${id}"]`);
-    const box = inp && (inp.closest('.score-box') || inp.closest('.gx-main') || inp.closest('.drawer'));
-    if (box) {
-      const txt = r ? (r % 1 ? r.toFixed(1) : String(r)) : 'NS';
-      const big = box.querySelector('.score-big');
-      if (big) { big.textContent = txt; big.style.color = r ? `hsl(${Math.round(r * 12)},85%,60%)` : 'var(--dim)'; }
-      inp.value = r; inp.style.setProperty('--fill', (r * 10) + '%');
-    }
+    if (inp) { inp.value = r; inp.style.setProperty('--fill', (r * 10) + '%'); }
   },
   syncGame(gid){
     const g = byId('games', gid); if (!g) return;

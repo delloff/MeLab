@@ -352,6 +352,7 @@ export const modals = {
   gameModal(g){
     this.modal(`<h3>${g ? 'Игра' : 'Новая игра'}</h3>
       <div class="field"><label>Название</label><input id="g-name" value="${g ? esc(g.title) : ''}"></div>
+      ${g ? this.scoreSlider(g.id) : ''}
       <div class="field-row">
         <div class="field"><label>Год</label><input id="g-year" type="text" inputmode="numeric" value="${g?.year || ''}"></div>
         <div class="field"><label>Жанр</label><input id="g-genre" value="${g ? esc(g.genre) : ''}" placeholder="RPG, гонки…"></div>

@@ -89,6 +89,78 @@ def shell_open(p, cwd=None):
     r=ctypes.windll.shell32.ShellExecuteW(None,'open',p,None,cwd,1)
     if r<=32: raise OSError('ShellExecute code %s'%r)
 
+# --- переключение устройства воспроизведения по умолчанию в Windows (IPolicyConfig) ---
+import ctypes as _ct
+class _GUID(_ct.Structure):
+    _fields_=[('Data1',_ct.c_ulong),('Data2',_ct.c_ushort),('Data3',_ct.c_ushort),('Data4',_ct.c_ubyte*8)]
+def _guid(s):
+    b=bytes.fromhex(s.replace('-','')); g=_GUID()
+    g.Data1=int.from_bytes(b[0:4],'big'); g.Data2=int.from_bytes(b[4:6],'big'); g.Data3=int.from_bytes(b[6:8],'big')
+    g.Data4=(_ct.c_ubyte*8)(*b[8:16]); return g
+class _PROPVARIANT(_ct.Structure):
+    _fields_=[('vt',_ct.c_ushort),('r1',_ct.c_ushort),('r2',_ct.c_ushort),('r3',_ct.c_ushort),('p',_ct.c_void_p)]
+class _PROPERTYKEY(_ct.Structure):
+    _fields_=[('fmtid',_GUID),('pid',_ct.c_ulong)]
+def _call(ptr, idx, restype, argtypes, *a):
+    vt=_ct.cast(ptr,_ct.POINTER(_ct.c_void_p))[0]
+    fp=_ct.cast(vt,_ct.POINTER(_ct.c_void_p))[idx]
+    return _ct.WINFUNCTYPE(restype,_ct.c_void_p,*argtypes)(fp)(ptr,*a)
+def _norm_audio_name(s):
+    s=(s or '').lower()
+    s=re.sub(r'^(по умолчанию|default)\s*[-–—:]\s*','',s)
+    s=re.sub(r'\(\s*[0-9a-f]{4}\s*:\s*[0-9a-f]{4}\s*\)\s*$','',s)
+    return re.sub(r'\s+',' ',s).strip()
+def set_default_audio(name):
+    if os.name!='nt': return False,'only windows'
+    want=_norm_audio_name(name)
+    if not want: return False,'empty name'
+    ole=_ct.windll.ole32
+    ole.CoInitializeEx(None,0x0)
+    try:
+        clsid=_guid('BCDE0395-E52F-467C-8E3D-C4579291692E'); iid=_guid('A95664D2-9614-4F35-A746-DE8DB63617E6')
+        enum=_ct.c_void_p()
+        if ole.CoCreateInstance(_ct.byref(clsid),None,0x17,_ct.byref(iid),_ct.byref(enum))!=0 or not enum:
+            return False,'CoCreateInstance enumerator failed'
+        col=_ct.c_void_p()
+        if _call(enum,3,_ct.c_long,[_ct.c_int,_ct.c_ulong,_ct.POINTER(_ct.c_void_p)],0,0x1,_ct.byref(col))!=0 or not col:
+            return False,'EnumAudioEndpoints failed'
+        cnt=_ct.c_ulong(); _call(col,3,_ct.c_long,[_ct.POINTER(_ct.c_ulong)],_ct.byref(cnt))
+        key=_PROPERTYKEY(); key.fmtid=_guid('A45C254E-DF1C-4EFD-8020-67D146A850E0'); key.pid=14
+        best=None; best_name=''
+        for i in range(cnt.value):
+            dev=_ct.c_void_p()
+            if _call(col,4,_ct.c_long,[_ct.c_ulong,_ct.POINTER(_ct.c_void_p)],i,_ct.byref(dev))!=0 or not dev: continue
+            idp=_ct.c_void_p(); devid=''
+            if _call(dev,5,_ct.c_long,[_ct.POINTER(_ct.c_void_p)],_ct.byref(idp))==0 and idp:
+                devid=_ct.wstring_at(idp); ole.CoTaskMemFree(idp)
+            st=_ct.c_void_p(); dname=''
+            if _call(dev,4,_ct.c_long,[_ct.c_ulong,_ct.POINTER(_ct.c_void_p)],0,_ct.byref(st))==0 and st:
+                pv=_PROPVARIANT()
+                if _call(st,5,_ct.c_long,[_ct.POINTER(_PROPERTYKEY),_ct.POINTER(_PROPVARIANT)],_ct.byref(key),_ct.byref(pv))==0 and pv.vt==31 and pv.p:
+                    dname=_ct.wstring_at(pv.p)
+                ole.PropVariantClear(_ct.byref(pv)); _call(st,2,_ct.c_ulong,[])
+            _call(dev,2,_ct.c_ulong,[])
+            d=_norm_audio_name(dname)
+            if not d or not devid: continue
+            if d==want: best=devid; best_name=dname; break
+            if best is None and (want in d or d in want): best=devid; best_name=dname
+        _call(col,2,_ct.c_ulong,[]); _call(enum,2,_ct.c_ulong,[])
+        if not best: return False,'device not found: '+name
+        pclsid=_guid('870AF99C-171D-4F9E-AF0D-E63DF40C2BC9'); piid=_guid('F8679F50-850A-41CF-9C72-430F290290C8')
+        pc=_ct.c_void_p()
+        if ole.CoCreateInstance(_ct.byref(pclsid),None,0x17,_ct.byref(piid),_ct.byref(pc))!=0 or not pc:
+            return False,'IPolicyConfig unavailable'
+        okall=True
+        for role in (0,1,2):  # eConsole, eMultimedia, eCommunications
+            if _call(pc,13,_ct.c_long,[_ct.c_wchar_p,_ct.c_int],best,role)!=0: okall=False
+        _call(pc,2,_ct.c_ulong,[])
+        return okall, ('default -> '+best_name) if okall else 'SetDefaultEndpoint failed'
+    except Exception as e:
+        return False, str(e)
+    finally:
+        try: ole.CoUninitialize()
+        except Exception: pass
+
 def sync(b): return (b[0]<<21)|(b[1]<<14)|(b[2]<<7)|b[3]
 def dec(b, enc):
     try:
@@ -319,11 +391,8 @@ def scan_music(root):
             y=t.get('year') or 0
             if y: b['years'].append(y)
             b['entries'].append((p,t))
-    parent_pics={}
     def parent_pic(base):
-        par=os.path.dirname(base)
-        if par not in parent_pics: parent_pics[par]=find_pic(par)
-        return parent_pics[par]
+        return find_pic(os.path.dirname(base)) or find_pic(base)
     albums=[]
     for b in buckets.values():
         year=b['fi'].get('year') or 0
@@ -447,6 +516,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
         u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path=='/api/set-default-audio':
+            ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
+            name=(body.get('name') or '').strip()
+            if not name: return self._json({'error':'empty name'},400)
+            ok,msg=set_default_audio(name)
+            return self._json({'ok':ok,'message':msg}, 200 if ok else 500)
         if u.path=='/api/coverput':
             cid=re.sub(r'[^A-Za-z0-9_-]','',q.get('id',[''])[0])
             if not cid: return self._json({'error':'bad id'},400)

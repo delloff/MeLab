@@ -102,7 +102,8 @@ export const Files = {
       let album = DB.albums.find(a => a.root === fid && a.title.toLowerCase() === al.title.toLowerCase() && (a.year || 0) === (al.year || 0));
       if (!album) { album = { id: uid('al'), artist: artist.id, title: al.title, year: al.year, genre: al.genre || '', seed: Math.floor(Math.random() * 9999), src: 'file', root: fid }; DB.albums.push(album); DB.added[album.id] = Date.now() }
       else if (al.genre && album.genre !== al.genre) { album.genre = al.genre }
-      if (al.cover) { const cu = '/api/cover?path=' + encodeURIComponent(al.cover); album.cover = cu; Covers.setRemote(album.id, cu); if (!artist.cover) { artist.cover = cu; Covers.setRemote(artist.id, cu) } }
+      if (al.cover) { const cu = '/api/cover?path=' + encodeURIComponent(al.cover); album.cover = cu; Covers.setRemote(album.id, cu) }
+      if (!al.artist_cover && artist.src === 'file') { delete artist.cover; Covers.remote.delete(artist.id) }
       if (al.artist_cover) { const au = '/api/cover?path=' + encodeURIComponent(al.artist_cover); artist.cover = au; Covers.setRemote(artist.id, au) }
       for (const t of al.tracks || []) {
         const prev = DB.tracks.find(x => x.root === fid && x.path === t.path);

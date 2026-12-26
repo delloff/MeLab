@@ -240,6 +240,7 @@ export const Player = {
       try {
         await this._playFile(t, seq);
       } catch (e) {
+        console.error('[MeLab] playTrack failed:', e);
         if (seq === this._playSeq) {
           this.playing = false;
           this.fileFail(this.el && this.el.error);
@@ -280,10 +281,11 @@ export const Player = {
       if (seq !== this._playSeq) return;
       if (rate && (rate < 8000 || rate > 192000)) rate = null;
       this._fileRate = rate;
-      try { await this._tryPlay(url, seq, rate); return; } catch {}
+      try { await this._tryPlay(url, seq, rate); return; } catch (e) { console.error('[MeLab] playback error (rate ' + rate + '):', e); }
       if (seq !== this._playSeq) return;
-      if (rate) { try { await this._tryPlay(url, seq, null); return; } catch {} }
+      if (rate) { try { await this._tryPlay(url, seq, null); return; } catch (e) { console.error('[MeLab] playback error (default rate):', e); } }
       if (seq !== this._playSeq) return;
+      if ((t.fmt || '').toLowerCase() !== 'flac') throw new Error('not flac, skip fix');
       await this._playFixed(t, seq, url);
     } finally { this._fileBusy = false; }
   },
