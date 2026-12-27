@@ -700,16 +700,16 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
   color:var(--text);font-size:13px;font-weight:600;cursor:pointer;text-align:left}
 .gx-menu button:hover{background:rgba(168,85,247,.16);color:var(--violet2)}
 .gx-menu button svg{width:14px;height:14px;color:var(--muted)}
-.gx-bento{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px}
-.gx-cell{flex:0 1 auto;min-width:120px;padding:10px 14px;border-radius:12px;
+.gx-bento{position:relative;z-index:1;display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
+.gx-cell{grid-column:span 1;min-width:0;padding:10px 14px;border-radius:16px;
   background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07)}
 .gx-cell span{display:block;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);margin-bottom:4px}
 .gx-cell b{font-size:13.5px;color:var(--text)}
-.gx-tags{flex:1 1 200px}
+.gx-tags{grid-column:span 2}
 .gx-tagrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .gx-tagrow i{color:var(--dim);font-size:12px}
 .gx-tagrow .iconbtn{width:24px;height:24px}
-.gx-pathcell{flex:2 1 260px;min-width:0}
+.gx-pathcell{grid-column:span 4;min-width:0}
 .gx-pathrow{display:flex;align-items:center;gap:8px;min-width:0}
 .gx-pathrow .d-path{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .score-track{background:rgba(255,255,255,.16)}
@@ -749,7 +749,9 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .g-stat b{font-size:15px;font-weight:700}
 .g-path{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 16px;min-width:0}
 .g-path .d-path{flex:1;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.g-cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;margin-bottom:22px}
+.g-cols{display:grid;grid-template-columns:repeat(12,1fr);gap:12px;margin-bottom:22px}
+.g-cols .g-notes{grid-column:span 8}
+.g-cols .g-sessions{grid-column:span 4}
 .g-prog .prow{display:flex;align-items:center;gap:12px;margin:6px 0 8px}
 .g-prog .prow input[type=range]{flex:1}
 .g-prog .pval{font-family:var(--mono);font-size:13px;color:var(--violet2);min-width:44px;text-align:right}
@@ -768,7 +770,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .shot-x:hover{color:var(--red);border-color:var(--red)}
 .shot-x svg{width:12px;height:12px}
 
-@media (max-width:1180px){.g-hero{flex-wrap:wrap}.g-cols{grid-template-columns:1fr}.g-stats{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+@media (max-width:1180px){.g-hero{flex-wrap:wrap}.g-cols{grid-template-columns:1fr}.g-cols .g-notes,.g-cols .g-sessions{grid-column:auto}.gx-bento{grid-template-columns:repeat(2,1fr)}.gx-cell,.gx-tags,.gx-pathcell{grid-column:auto}.g-stats{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
 
 /* --- рейтинг: финальная капсула, перекрывает прежние .score-* правила --- */
 .score-box{margin:16px 0}

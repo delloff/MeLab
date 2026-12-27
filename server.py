@@ -516,7 +516,7 @@ if not FFMPEG:
     FFMPEG=shutil.which('ffmpeg') or ''
 
 _fix_lock=threading.Lock()
-_game_root_pids=set()
+_game_root_pids={}
 _alac_memo={}
 def is_alac(path):
     k=(path,os.path.getmtime(path))
@@ -536,19 +536,22 @@ def game_tree_alive():
     global _game_root_pids
     if not _game_root_pids: return False
     procs=get_all_processes()
-    alive={x[0] for x in procs}
+    live={pid:name.lower() for pid,ppid,name in procs}
+    roots={pid for pid,nm in _game_root_pids.items() if live.get(pid)==nm}
+    if not roots:
+        _game_root_pids={}
+        return False
     children={}
     for pid,ppid,name in procs:
         children.setdefault(ppid,[]).append(pid)
-    stack=list(_game_root_pids); tree=set(); running=False
+    stack=list(roots); seen=set(roots)
     while stack:
         pid=stack.pop()
-        if pid in tree: continue
-        tree.add(pid)
-        if pid in alive: running=True
-        stack.extend(children.get(pid,[]))
-    _game_root_pids=tree if running else set()
-    return running
+        for ch in children.get(pid,[]):
+            if ch in seen: continue
+            seen.add(ch); _game_root_pids[ch]=live[ch]; stack.append(ch)
+    _game_root_pids={pid:nm for pid,nm in _game_root_pids.items() if live.get(pid)==nm}
+    return True
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map={**http.server.SimpleHTTPRequestHandler.extensions_map,
@@ -638,13 +641,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     children={}
                     for pid,ppid,name in procs:
                         children.setdefault(ppid,[]).append(pid)
+                    names={pid:name.lower() for pid,ppid,name in procs}
                     stack=list(roots); tree=set()
                     while stack:
                         pid=stack.pop()
                         if pid in tree: continue
                         tree.add(pid)
                         stack.extend(children.get(pid,[]))
-                    _game_root_pids=tree
+                    _game_root_pids={pid:names.get(pid,'') for pid in tree}
                     return self._json({'ok':True,'player':'game','pids':sorted(tree)[:10]})
                 except Exception as ex:
                     return self._json({'error':str(ex)},500)
