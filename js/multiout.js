@@ -1,244 +1,147 @@
-// MeLab — 3 независимых аудиовыхода (3 ЦАП) поверх одного декодера.
-// Перехватывает AudioContext: внутри держит пул из 3 реальных контекстов,
-// каждый со своим setSinkId и своим enable-Gain (mute/unmute, без stop/start).
+// MeLab — радио-переключатель 3 выходов: один нативный AudioContext + setSinkId + дефолт Windows.
 import { Bus } from './store.js';
-import { Player } from './audio.js';
 
 const OUTS = [
-  { key: 'hd490',  label: 'HD 490 PRO' },
+  { key: 'hd490',   label: 'HD 490 PRO' },
   { key: 'mdr7506', label: 'MDR-7506' },
-  { key: 'z623',   label: 'Z623' },
+  { key: 'z623',    label: 'Z623' },
 ];
-const LS_ON = 'melab.outs.enabled';
-const LS_SINK = 'melab.outs.sinks';
-const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) && v.length === 3 ? v : d; } catch { return d; } };
-const enabled = read(LS_ON, [true, false, false]);
-const sinks = read(LS_SINK, [null, null, null]);
+const LS_ACTIVE = 'melab.outs.active';
+const LS_SINK   = 'melab.outs.sinks';
+const LS_LABELS = 'melab.outs.labels';
+
+const readArr = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) && v.length === 3 ? v : d; } catch { return d; } };
+let activeIndex = (() => { const v = parseInt(localStorage.getItem(LS_ACTIVE), 10); return v >= 0 && v <= 2 ? v : 0; })();
+const sinks  = readArr(LS_SINK, [null, null, null]);
+const labels = readArr(LS_LABELS, ['', '', '']);
 let devices = [];
-const instances = [];
+const instances = []; // ссылки на живые нативные AudioContext
 
-const mparam = params => new Proxy({
-  get value(){ return params[0].value; },
-  set value(v){ params.forEach(p => { p.value = v; }); },
-  setValueAtTime(v, t){ params.forEach(p => p.setValueAtTime(v, t)); return this; },
-  linearRampToValueAtTime(v, t){ params.forEach(p => p.linearRampToValueAtTime(v, t)); return this; },
-  exponentialRampToValueAtTime(v, t){ params.forEach(p => p.exponentialRampToValueAtTime(v, t)); return this; },
-  setTargetAtTime(v, t, c){ params.forEach(p => p.setTargetAtTime(v, t, c)); return this; },
-  cancelScheduledValues(t){ params.forEach(p => p.cancelScheduledValues(t)); return this; },
-  cancelAndHoldAtTime(t){ params.forEach(p => p.cancelAndHoldAtTime && p.cancelAndHoldAtTime(t)); return this; },
-}, {
-  get(t, p){ if (p in t) return t[p]; const v = params[0][p]; return typeof v === 'function' ? v.bind(params[0]) : v; },
-  set(t, p, v){ params.forEach(pp => { try { pp[p] = v; } catch {} }); return true; },
-});
+const cleanName = s => String(s || '')
+  .replace(/^(по умолчанию|default)\s*[-–—:]\s*/i, '')
+  .replace(/\(\s*[0-9a-f]{4}\s*:\s*[0-9a-f]{4}\s*\)\s*$/i, '')
+  .trim();
+const nameFor = i => cleanName(devices.find(d => d.deviceId === sinks[i])?.label || labels[i] || '');
 
-function wrap(nodes, ctxs, kind){
-  const base = {
-    __nodes: nodes,
-    connect(t, ...r){ nodes.forEach((n, i) => n.connect(t && t.__nodes ? t.__nodes[i] : t, ...r)); return t; },
-    disconnect(...r){ nodes.forEach(n => { try { n.disconnect(...r); } catch {} }); },
-  };
-  if (kind === 'source' || kind === 'osc') {
-    base.start = (w = 0, o = 0, d) => {
-      const b = ctxs[0].currentTime, lead = 0.06;
-      nodes.forEach((n, i) => {
-        const ww = w > 0 ? ctxs[i].currentTime + (w - b) + lead : ctxs[i].currentTime + lead;
-        if (d !== undefined) n.start(ww, o, d); else n.start(ww, o);
-      });
-    };
-    base.stop = (w = 0) => { const b = ctxs[0].currentTime; nodes.forEach((n, i) => { try { n.stop(w > 0 ? ctxs[i].currentTime + (w - b) : ctxs[i].currentTime); } catch {} }); };
-  }
-  if (kind === 'analyser') {
-    ['getByteTimeDomainData', 'getFloatTimeDomainData', 'getByteFrequencyData', 'getFloatFrequencyData']
-      .forEach(m => { base[m] = arr => nodes[0][m](arr); });
-  }
-  return new Proxy(base, {
-    get(t, p){
-      if (p in t) return t[p];
-      const v0 = nodes[0][p];
-      if (v0 && typeof AudioParam !== 'undefined' && v0 instanceof AudioParam) return mparam(nodes.map(n => n[p]));
-      return typeof v0 === 'function' ? v0.bind(nodes[0]) : v0;
-    },
-    set(t, p, v){
-      if (p in t) { t[p] = v; return true; }
-      if (p === 'onended') { nodes[0].onended = v; return true; }
-      nodes.forEach(n => { try { n[p] = v; } catch {} });
-      return true;
-    },
-  });
+function applySink(ctx){
+  if (typeof ctx.setSinkId !== 'function') return;
+  const id = sinks[activeIndex] || '';
+  if (ctx.sinkId === id) return;
+  ctx.setSinkId(id).catch(() => { try { ctx.setSinkId(''); } catch {} });
 }
 
+// Перехватчик: один нативный контекст, сразу с сохранённым sink активного выхода.
 const RealAC = window.AudioContext || window.webkitAudioContext;
-class MultiContext {
-  constructor(opts){
-    this.ctxs = [0, 1, 2].map(() => { try { return new RealAC(opts); } catch { return new RealAC(); } });
-    this.enableGains = this.ctxs.map((c, i) => { const g = c.createGain(); g.gain.value = enabled[i] ? 1 : 0; g.connect(c.destination); return g; });
-    this.dest = wrap(this.enableGains, this.ctxs, 'node');
-    instances.push(this);
-    this.ctxs.forEach((c, i) => applySink(c, i));
-  }
-  get currentTime(){ return this.ctxs[0].currentTime; }
-  get sampleRate(){ return this.ctxs[0].sampleRate; }
-  get state(){ return this.ctxs[0].state; }
-  get destination(){ return this.dest; }
-  resume(){ return Promise.all(this.ctxs.map(c => c.resume())); }
-  suspend(){ return Promise.all(this.ctxs.map(c => c.suspend())); }
-  close(){ const i = instances.indexOf(this); if (i >= 0) instances.splice(i, 1); return Promise.all(this.ctxs.map(c => c.close())); }
-  decodeAudioData(...a){ return this.ctxs[0].decodeAudioData(...a); }
-  createBuffer(...a){ return this.ctxs[0].createBuffer(...a); }
-  addEventListener(...a){ return this.ctxs[0].addEventListener(...a); }
-  removeEventListener(...a){ return this.ctxs[0].removeEventListener(...a); }
-}
-['createBufferSource', 'createOscillator', 'createGain', 'createBiquadFilter', 'createAnalyser', 'createDelay',
- 'createDynamicsCompressor', 'createWaveShaper', 'createConvolver', 'createPanner', 'createStereoPanner',
- 'createChannelSplitter', 'createChannelMerger', 'createConstantSource', 'createIIRFilter']
-  .forEach(name => {
-    MultiContext.prototype[name] = function (...a) {
-      const kind = name === 'createBufferSource' ? 'source' : name === 'createOscillator' ? 'osc' : name === 'createAnalyser' ? 'analyser' : 'node';
-      return wrap(this.ctxs.map(c => c[name](...a)), this.ctxs, kind);
-    };
-  });
-// Элемент <audio> захватывается в ctx0, а в ctx1/ctx2 его поток уходит через
-// MediaStreamDestination -> MediaStreamSource: один clock, три выхода, без рассинхрона.
-MultiContext.prototype.createMediaElementSource = function (el) {
-  const src0 = this.ctxs[0].createMediaElementSource(el);
-  const dest0 = this.ctxs[0].createMediaStreamDestination();
-  src0.connect(dest0);
-  const nodes = [src0];
-  for (let i = 1; i < 3; i++) nodes.push(this.ctxs[i].createMediaStreamSource(dest0.stream));
-  return wrap(nodes, this.ctxs, 'node');
-};
-MultiContext.prototype.createMediaStreamSource = function (stream) {
-  return wrap(this.ctxs.map(c => c.createMediaStreamSource(stream)), this.ctxs, 'node');
-};
-MultiContext.prototype.createMediaStreamDestination = function () {
-  return wrap(this.ctxs.map(c => c.createMediaStreamDestination()), this.ctxs, 'node');
-};
-MultiContext.prototype.createPeriodicWave = function (...a) { return this.ctxs[0].createPeriodicWave(...a); };
-// Любой неожиданный метод/свойство AudioContext делегируется в ctx0 вместо TypeError.
-function ACFactory(opts) {
-  const inst = new MultiContext(opts);
-  return new Proxy(inst, {
-    get(t, p) { if (p in t) return t[p]; const v = t.ctxs[0][p]; return typeof v === 'function' ? v.bind(t.ctxs[0]) : v; },
-    set(t, p, v) { t[p] = v; return true; },
-  });
+function ACFactory(opts){
+  const ctx = new RealAC(opts);
+  instances.push(ctx);
+  const origClose = ctx.close.bind(ctx);
+  ctx.close = () => { const i = instances.indexOf(ctx); if (i >= 0) instances.splice(i, 1); return origClose(); };
+  applySink(ctx);
+  return ctx;
 }
 window.AudioContext = ACFactory;
 window.webkitAudioContext = ACFactory;
 
-function applySink(ctx, i){
-  if (typeof ctx.setSinkId !== 'function') return;
-  const id = sinks[i] || '';
-  if (ctx.sinkId === id) return; // не трогаем живую привязку повторно
-  ctx.setSinkId(id).catch(() => { try { ctx.setSinkId(''); } catch {} });
+function postDefault(i){
+  const name = nameFor(i);
+  if (!name) return;
+  fetch('/api/set-default-audio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }).catch(() => {});
 }
-// Будим контексты и возвращаем mute-состояние, НЕ перепривязывая sinkId.
-function reanimate(){
-  instances.forEach(inst => {
-    inst.ctxs.forEach((c, i) => {
-      if (c.state === 'suspended') c.resume();
-      inst.enableGains[i].gain.value = enabled[i] ? 1 : 0;
-    });
-  });
-}
-// Мягкий ресинхрон: сбрасываем повреждённый буфер драйвера и выравниваем фазу,
-// перезапуская воспроизведение с текущей секунды (единый lead = 0.06 в wrap.start).
-function resyncPlayback(){
-  reanimate();
-  if (!Player.current || !Player.playing) return;
-  const off = Player.pos();
-  if (Player.current.src === 'file' && Player.el) {
-    const el = Player.el;
-    el.pause();
-    try { el.currentTime = off; } catch {}
-    el.play().catch(() => {});
-  } else {
-    Player.seek(off); // пересоздаёт источники всех 3 контекстов с единой меткой старта
+
+async function selectOut(i){
+  activeIndex = i;
+  localStorage.setItem(LS_ACTIVE, String(i));
+  paintButtons();
+  for (const ctx of instances) {
+    if (ctx.state === 'closed') continue;
+    try {
+      if (typeof ctx.setSinkId === 'function') await ctx.setSinkId(sinks[i] || '');
+      if (ctx.state === 'suspended') await ctx.resume();
+    } catch (e) { console.error('[MeLab] setSinkId failed:', e); }
   }
-}
-let resyncTimer = 0;
-function scheduleResync(){
-  clearTimeout(resyncTimer); // защита от дребезга: один ресинхрон после последнего клика
-  resyncTimer = setTimeout(resyncPlayback, 200);
+  postDefault(i);
 }
 
-const Outputs = {
-  outs: OUTS, enabled, sinks, devices,
-  setEnabled(i, on){
-    enabled[i] = on; localStorage.setItem(LS_ON, JSON.stringify(enabled));
-    instances.forEach(inst => {
-      if (on && inst.ctxs[i].state === 'suspended') inst.ctxs[i].resume();
-      const g = inst.enableGains[i]; g.gain.setTargetAtTime(on ? 1 : 0, g.context.currentTime, 0.012);
-    });
-    paintButtons();
-    if (on) {
-      const label = devices.find(d => d.deviceId === sinks[i])?.label;
-      if (label) {
-        const clean = label
-          .replace(/^(по умолчанию|default)\s*[-–—:]\s*/i, '')
-          .replace(/\(\s*[0-9a-f]{4}\s*:\s*[0-9a-f]{4}\s*\)\s*$/i, '')
-          .trim();
-        fetch('/api/set-default-audio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: clean }) })
-          .then(r => { if (r && r.ok) scheduleResync(); })
-          .catch(() => {});
-      }
-    }
-  },
-  setSink(i, id){
-    sinks[i] = id || null; localStorage.setItem(LS_SINK, JSON.stringify(sinks));
-    instances.forEach(inst => applySink(inst.ctxs[i], i));
-  },
-  async refreshDevices(){
+function setSink(i, id, label){
+  sinks[i] = id || null;
+  labels[i] = cleanName(label || '');
+  localStorage.setItem(LS_SINK, JSON.stringify(sinks));
+  localStorage.setItem(LS_LABELS, JSON.stringify(labels));
+  if (i === activeIndex) instances.forEach(applySink);
+}
+
+async function refreshDevices(withPermission = true){
+  if (withPermission) {
     try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); } catch {}
-    const list = await navigator.mediaDevices.enumerateDevices();
-    devices = list.filter(d => d.kind === 'audiooutput');
-    return devices;
-  },
-};
-window.MeLabOuts = Outputs;
+  }
+  try { devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'); }
+  catch { devices = []; }
+  fillSelects();
+  return devices;
+}
 
-// ---------- UI: 3 кнопки в плеере ----------
+window.MeLabOuts = { selectOut, setSink, refreshDevices, sinks, labels, get active(){ return activeIndex; }, get devices(){ return devices; } };
+
+// ---------- UI ----------
 const css = `
-.pb-outs{display:flex;gap:6px;align-items:center;margin-right:12px}
-.out-btn{padding:6px 11px;border-radius:99px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.3px;cursor:pointer;transition:.15s;white-space:nowrap}
-.out-btn:hover{color:var(--text);border-color:var(--violet)}
-.out-btn.on{color:#fff;border-color:transparent;background:linear-gradient(135deg,var(--violet),var(--magenta));box-shadow:0 0 14px rgba(139,92,246,.5)}
+.sb-outs{margin-top:0;padding-top:0;border-top:none}
+.sb-outs + .side-stat{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.sb-outs-title{font-size:10px;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;font-weight:700;text-transform:uppercase}
+.sb-list{display:flex;flex-direction:column;gap:6px}
+.out-btn{display:flex;align-items:center;gap:9px;width:100%;padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--line2);color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.3px;cursor:pointer;transition:.15s;text-align:left}
+.out-btn svg{width:16px;height:16px;flex:none;transition:.15s}
+.out-btn:hover{color:var(--text);border-color:var(--violet);background:rgba(139,92,246,.08)}
+.out-btn.on{color:#fff;border-color:transparent;background:linear-gradient(135deg,var(--violet),var(--magenta));box-shadow:0 4px 16px rgba(139,92,246,.45)}
+.out-btn.on svg{color:#fff}
 .outs-panel .field{margin-bottom:10px}
 `;
 const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
+const OUT_ICONS = {
+  hd490: '<svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="2"/><rect x="17" y="14" width="4" height="6" rx="2"/></svg>',
+  mdr7506: '<svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="2"/><rect x="17" y="14" width="4" height="6" rx="2"/></svg>',
+  z623: '<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="14" r="3.5"/><circle cx="12" cy="7.5" r="1.5"/></svg>',
+};
 function mountButtons(){
-  const host = document.querySelector('#playerbar .pb-right') || document.querySelector('#playerbar');
-  if (!host || host.querySelector('.pb-outs')) return;
-  const box = document.createElement('div'); box.className = 'pb-outs';
-  OUTS.forEach((o, i) => {
-    const b = document.createElement('button');
-    b.className = 'out-btn'; b.dataset.out = i; b.textContent = o.label; b.title = 'Выход ' + (i + 1);
-    b.onclick = () => Outputs.setEnabled(i, !enabled[i]);
-    box.appendChild(b);
+  document.querySelectorAll('.pb-outs').forEach(n => n.remove()); // в плеере кнопок больше нет
+  const side = document.querySelector('#sidebar');
+  if (!side || side.querySelector('.sb-outs')) return;
+  const foot = side.querySelector('.side-foot') || side;
+  const anchor = foot.querySelector('.side-stat') || foot.querySelector('.side-ver');
+  const box = document.createElement('div'); box.className = 'sb-outs';
+  box.innerHTML = '<div class="sb-outs-title">АУДИОВЫХОД</div><div class="sb-list">' +
+    OUTS.map((o, i) => `<button class="out-btn" data-out="${i}" title="Выход ${i + 1}">${OUT_ICONS[o.key]}<span>${o.label}</span></button>`).join('') +
+    '</div>';
+  box.querySelectorAll('.out-btn').forEach(b => {
+    b.onclick = () => { selectOut(+b.dataset.out).catch(e => console.error('[MeLab] selectOut failed:', e)); };
   });
-  host.prepend(box);
+  if (anchor) foot.insertBefore(box, anchor); // сверху вниз: аудио -> статистика -> версия
+  else foot.prepend(box);
   paintButtons();
 }
 function paintButtons(){
-  document.querySelectorAll('.out-btn').forEach(b => b.classList.toggle('on', enabled[+b.dataset.out]));
+  document.querySelectorAll('.out-btn').forEach(b => b.classList.toggle('on', +b.dataset.out === activeIndex));
 }
-
-// ---------- UI: панель в Настройках ----------
 function mountSettings(){
   if (!location.hash.startsWith('#/settings')) return;
   const grid = document.querySelector('.settings-grid');
   if (!grid || grid.querySelector('.outs-panel')) return;
   const panel = document.createElement('div'); panel.className = 'panel outs-panel';
   panel.innerHTML = `<h3>Аудиовыходы (3 ЦАП)</h3>
-    <div class="p-sub">Привяжи каждый выход к устройству Windows. Громкость ЦАП регулируется в Windows. Кнопки в плеере включают/выключают выходы одновременно, без рассинхрона.</div>
+    <div class="p-sub">Кнопки в сайдбаре работают как переключатель: активен один выход. Выбранное устройство становится дефолтным в Windows (YouTube и колесико громкости следуют за ним).</div>
     <button class="btn sm" id="outs-refresh">Обновить список аудиоустройств</button>
     <div style="height:12px"></div>
     ${OUTS.map((o, i) => `<div class="field"><label>${o.label} — выход ${i + 1}</label><select data-sink="${i}"></select></div>`).join('')}`;
   grid.prepend(panel);
-  panel.querySelector('#outs-refresh').onclick = async () => { await Outputs.refreshDevices(); fillSelects(); };
-  panel.querySelectorAll('select[data-sink]').forEach(sel => { sel.onchange = () => Outputs.setSink(+sel.dataset.sink, sel.value); });
+  panel.querySelector('#outs-refresh').onclick = async () => { await refreshDevices(); };
+  panel.querySelectorAll('select[data-sink]').forEach(sel => {
+    sel.onchange = () => {
+      const dev = devices.find(d => d.deviceId === sel.value);
+      setSink(+sel.dataset.sink, sel.value, dev ? dev.label : '');
+    };
+  });
   fillSelects();
-  if (!devices.length) Outputs.refreshDevices().then(fillSelects);
 }
 function fillSelects(){
   document.querySelectorAll('select[data-sink]').forEach(sel => {
@@ -261,5 +164,9 @@ const mo = new MutationObserver(() => {
 });
 mo.observe(document.body, { childList: true, subtree: true });
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-  navigator.mediaDevices.addEventListener('devicechange', () => { reanimate(); scheduleResync(); });
+  navigator.mediaDevices.addEventListener('devicechange', () => { instances.forEach(applySink); refreshDevices(false); });
 }
+
+// Старт: фон-обновление списка + мгновенный дефолт по сохранённому имени активного выхода.
+refreshDevices();
+postDefault(activeIndex);
