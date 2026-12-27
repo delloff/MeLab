@@ -3,6 +3,10 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
+rem --- режим hidden: без браузера и без pause при ошибке (запуск из start-hidden.vbs) ---
+set "MELAB_ARGS="
+if /i "%~1"=="hidden" set "MELAB_ARGS=--no-browser"
+
 rem --- ищем Python: portable в папке MeLab, затем PYTHON_EXE, PATH, лаунчер py ---
 set "PY="
 set "PYARGS="
@@ -35,7 +39,7 @@ if not defined PY (
 )
 
 :run
-"%PY%" %PYARGS% server.py
+"%PY%" %PYARGS% server.py %MELAB_ARGS%
 if "%errorlevel%"=="42" goto run
-if errorlevel 1 pause
+if errorlevel 1 if not defined MELAB_ARGS pause
 endlocal

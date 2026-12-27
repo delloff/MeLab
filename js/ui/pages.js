@@ -375,6 +375,8 @@ export const pages = {
         <div class="p-sub" style="margin-top:14px" id="srv-ver">Сервер: ${window.__melabVerText || '…'}</div>
         <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:9px">
           <button class="btn" data-act="srv-restart"${DB.session ? ' disabled style="opacity:.45" title="Идёт игра — перезапуск недоступен"' : ''}>${I.refresh} Перезапустить сервер</button>
+          <button class="btn" data-act="srv-log">${I.list} Лог сервера</button>
+          <button class="btn" data-act="srv-stop" style="color:#f87171;border-color:#f8717155${DB.session ? ';opacity:.45' : ''}"${DB.session ? ' disabled title="Идёт игра — остановка недоступна"' : ''}>${I.x} Остановить сервер</button>
         </div></div>
       <div class="panel"><h3>Горячие клавиши</h3>
         <div class="hotkeys">

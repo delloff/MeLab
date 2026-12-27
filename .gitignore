@@ -11,3 +11,5 @@ Thumbs.db
 desktop.ini
 *.log
 transcode/
+melab.log*
+restart.flag

@@ -290,6 +290,75 @@ case 'srv-restart': { stop();
     go();
   }).catch(() => this.toast('Сервер не отвечает — запусти start.bat', 'err'));
   break }
+case 'srv-log': { stop();
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(6,4,14,.93);display:flex;align-items:center;justify-content:center;padding:24px';
+  ov.innerHTML = '<div style="width:min(860px,94vw);max-height:86vh;display:flex;flex-direction:column;gap:12px;background:#120a20;border:1px solid #a855f755;border-radius:14px;padding:18px;box-shadow:0 0 40px #a855f733">'
+    + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:16px;color:#e8e6f0">Лог сервера</b><span style="opacity:.55;font-size:12px;color:#e8e6f0">последние 200 строк · melab.log</span>'
+    + '<span style="flex:1"></span>'
+    + '<button class="btn" data-log="refresh">Обновить</button>'
+    + '<button class="btn" data-log="copy">Скопировать</button>'
+    + '<button class="btn" data-log="close">✕</button></div>'
+    + '<pre data-log="body" style="margin:0;overflow:auto;flex:1;min-height:200px;background:#0a0614;border:1px solid #ffffff14;border-radius:10px;padding:12px;font:12px/1.55 Consolas,monospace;color:#cfc9e6;white-space:pre-wrap;word-break:break-word;scrollbar-width:thin;scrollbar-color:#a855f766 #0a0614">Загрузка…</pre></div>';
+  document.body.appendChild(ov);
+  const body = ov.querySelector('[data-log="body"]');
+  const load = async () => {
+    body.textContent = 'Загрузка…';
+    try {
+      const j = await (await fetch('/api/log', { cache: 'no-store' })).json();
+      body.textContent = (j.lines && j.lines.length) ? j.lines.join('\n') : 'Лог пуст — сервер ещё ничего не записал.';
+      body.scrollTop = body.scrollHeight;
+    } catch { body.textContent = 'Не удалось получить лог: сервер не отвечает.' }
+  };
+  const close = () => { document.removeEventListener('keydown', onKey); ov.remove() };
+  const onKey = e => { if (e.key === 'Escape') close() };
+  document.addEventListener('keydown', onKey);
+  ov.addEventListener('click', e => {
+    if (e.target === ov) { close(); return }
+    const b = e.target.closest('[data-log]'); if (!b) return;
+    if (b.dataset.log === 'close') close();
+    if (b.dataset.log === 'refresh') load();
+    if (b.dataset.log === 'copy') navigator.clipboard.writeText(body.textContent).then(() => this.toast('Лог скопирован', 'ok')).catch(() => this.toast('Не удалось скопировать', 'err'));
+  });
+  load();
+  break }
+case 'srv-stop': { stop();
+  if (this._stopping) break;
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(6,4,14,.93);display:flex;align-items:center;justify-content:center;padding:24px';
+  const panel = html => { ov.innerHTML = '<div style="width:min(480px,94vw);display:flex;flex-direction:column;gap:14px;background:#120a20;border:1px solid #f8717155;border-radius:14px;padding:20px;box-shadow:0 0 40px #f8717122;color:#e8e6f0;text-align:center">' + html + '</div>' };
+  const close = () => { document.removeEventListener('keydown', onKey); ov.remove() };
+  const onKey = e => { if (e.key === 'Escape' && !this._stopping) close() };
+  const doStop = async () => {
+    this._stopping = true;
+    panel('<div style="font-size:17px;font-weight:600">Останавливаю сервер…</div>');
+    try {
+      const s = await (await fetch('/api/session')).json();
+      if (s && s.running) { this._stopping = false; close(); this.toast('Идёт игра — остановка недоступна', 'err'); return }
+    } catch {}
+    try { await fetch('/api/db', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DB) }) } catch {}
+    let r = null;
+    try { r = await fetch('/api/stop', { method: 'POST' }) } catch {}
+    if (r && r.status === 409) { this._stopping = false; close(); this.toast('Идёт игра — остановка недоступна', 'err'); return }
+    if (r && r.status === 404) { this._stopping = false; close(); this.toast('Старый server.py: обнови файл и перезапусти start.bat', 'err'); return }
+    if (!r || !r.ok) { this._stopping = false; close(); this.toast('Сервер не отвечает — запусти start.bat', 'err'); return }
+    panel('<div style="font-size:17px;font-weight:600">Сервер остановлен</div>'
+      + '<div style="opacity:.65;font-size:13px;line-height:1.6">Вкладка больше не связана с MeLab.<br>Чтобы включить снова: запусти start.bat (или ярлык автозагрузки) и обнови вкладку.</div>'
+      + '<div style="display:flex;gap:9px;justify-content:center"><button class="btn" data-stop="reload">Обновить вкладку</button></div>');
+  };
+  panel('<div style="font-size:17px;font-weight:600">Остановить сервер?</div>'
+    + '<div style="opacity:.65;font-size:13px;line-height:1.6">MeLab полностью выключится, вкладка перестанет работать.<br>Музыка и видео оборвутся. Запущенные игры не закроются.</div>'
+    + '<div style="display:flex;gap:9px;justify-content:center"><button class="btn" data-stop="yes" style="color:#f87171;border-color:#f8717155">Остановить</button><button class="btn" data-stop="no">Отмена</button></div>');
+  document.body.appendChild(ov);
+  document.addEventListener('keydown', onKey);
+  ov.addEventListener('click', e => {
+    if (e.target === ov) { if (!this._stopping) close(); return }
+    const b = e.target.closest('[data-stop]'); if (!b) return;
+    if (b.dataset.stop === 'no') close();
+    if (b.dataset.stop === 'yes') doStop();
+    if (b.dataset.stop === 'reload') location.reload();
+  });
+  break }
         case 'data-reset': stop(); this.confirm('Сбросить всё к демо-библиотеке?', () =>
           this.undoable('Сброс выполнен', () => { resetLibrary(); location.reload() })); break;
         case 'cover-pick': stop(); this.coverPickId = id; $('#coverfile').click(); break;

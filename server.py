@@ -48,6 +48,32 @@ ROOTS_FILE = 'roots.json'
 LIB_FILE = 'library.json'
 RESTART_FILE = 'restart.flag'
 INSTANCE = os.urandom(6).hex()
+
+# --- лог с ротацией: melab.log (1 МБ) -> melab.log.1, всего максимум 2 МБ ---
+import logging, logging.handlers
+_log = logging.getLogger('melab')
+_log.setLevel(logging.INFO)
+_lh = logging.handlers.RotatingFileHandler('melab.log', maxBytes=1000000, backupCount=1, encoding='utf-8')
+_lh.setFormatter(logging.Formatter('[%(asctime)s] %(message)s', '%d.%m %H:%M:%S'))
+_log.addHandler(_lh)
+class _Tee:
+    def __init__(self, orig): self.orig = orig; self.buf = ''; self.busy = False
+    def write(self, s):
+        try: self.orig.write(s)
+        except Exception: pass
+        if self.busy: return
+        self.busy = True
+        try:
+            self.buf += s
+            while '\n' in self.buf:
+                line, self.buf = self.buf.split('\n', 1)
+                line = line.rstrip()
+                if line: _log.info(line)
+        finally: self.busy = False
+    def flush(self):
+        try: self.orig.flush()
+        except Exception: pass
+sys.stdout = _Tee(sys.stdout); sys.stderr = _Tee(sys.stderr)
 COVERS = os.path.join(os.getcwd(),'covers')
 def load_lib():
     try:
@@ -545,6 +571,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._json({'ok':True})
             threading.Timer(0.4,lambda:os._exit(42)).start()
             return
+        if u.path=='/api/stop':
+            if game_tree_alive(): return self._json({'error':'game running'},409)
+            self._json({'ok':True})
+            threading.Timer(0.4,lambda:os._exit(0)).start()
+            return
         if u.path=='/api/set-default-audio':
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
             name=(body.get('name') or '').strip()
@@ -648,6 +679,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self._json({'error':'bad'},400)
     def do_GET(self):
         u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path=='/api/log':
+            lines=[]
+            for fn in ('melab.log.1','melab.log'):
+                try:
+                    with open(fn,'rb') as f:
+                        f.seek(0,2); sz=f.tell(); f.seek(max(0,sz-65536))
+                        lines += f.read().decode('utf-8','replace').splitlines()
+                except Exception: pass
+            return self._json({'lines':lines[-200:]})
         if u.path=='/api/version':
             info={'version':'1.0','build':0,'hash':'','dirty':False,'mode':'portable · local','instance':INSTANCE,'port':port}
             try:
@@ -764,6 +804,19 @@ if os.path.isfile(RESTART_FILE):
     except Exception: restart_port=0
     try: os.remove(RESTART_FILE)
     except Exception: pass
+NO_BROWSER='--no-browser' in sys.argv
+if not restart_port:
+    import urllib.request
+    for p in range(8765,8785):
+        try:
+            with urllib.request.urlopen('http://127.0.0.1:%d/api/version'%p,timeout=0.5) as r:
+                j=json.loads(r.read().decode('utf-8'))
+            if str(j.get('mode','')).startswith('portable'):
+                u='http://localhost:%d'%p
+                print('MeLab уже запущен: '+u)
+                if not NO_BROWSER: webbrowser.open(u)
+                sys.exit(0)
+        except Exception: pass
 port=8765; httpd=None
 if restart_port:
     for _ in range(20):
@@ -777,7 +830,7 @@ if httpd is None:
         print('No free port'); sys.exit(1)
 url=f'http://localhost:{port}'
 print('==============================\n  MeLab is running\n  '+url+'\n  Ctrl+C to stop\n==============================')
-if not restart_port:
+if not restart_port and not NO_BROWSER:
     threading.Timer(0.8,lambda:webbrowser.open(url)).start()
 try: httpd.serve_forever()
 except KeyboardInterrupt: print('\nMeLab stopped.')
