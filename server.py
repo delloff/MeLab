@@ -46,6 +46,8 @@ def get_all_processes():
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 ROOTS_FILE = 'roots.json'
 LIB_FILE = 'library.json'
+RESTART_FILE = 'restart.flag'
+INSTANCE = os.urandom(6).hex()
 COVERS = os.path.join(os.getcwd(),'covers')
 def load_lib():
     try:
@@ -504,6 +506,24 @@ def is_alac(path):
     _alac_memo[k]=found
     return found
 
+def game_tree_alive():
+    global _game_root_pids
+    if not _game_root_pids: return False
+    procs=get_all_processes()
+    alive={x[0] for x in procs}
+    children={}
+    for pid,ppid,name in procs:
+        children.setdefault(ppid,[]).append(pid)
+    stack=list(_game_root_pids); tree=set(); running=False
+    while stack:
+        pid=stack.pop()
+        if pid in tree: continue
+        tree.add(pid)
+        if pid in alive: running=True
+        stack.extend(children.get(pid,[]))
+    _game_root_pids=tree if running else set()
+    return running
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map={**http.server.SimpleHTTPRequestHandler.extensions_map,
         '.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
@@ -516,6 +536,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
         u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path=='/api/restart':
+            if game_tree_alive(): return self._json({'error':'game running'},409)
+            try:
+                with open(RESTART_FILE,'w') as f: f.write(str(port))
+            except Exception as e:
+                return self._json({'error':str(e)},500)
+            self._json({'ok':True})
+            threading.Timer(0.4,lambda:os._exit(42)).start()
+            return
         if u.path=='/api/set-default-audio':
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
             name=(body.get('name') or '').strip()
@@ -620,7 +649,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         u=urlparse(self.path); q=parse_qs(u.query)
         if u.path=='/api/version':
-            info={'version':'1.0','build':0,'hash':'','dirty':False,'mode':'portable · local'}
+            info={'version':'1.0','build':0,'hash':'','dirty':False,'mode':'portable · local','instance':INSTANCE,'port':port}
             try:
                 n=subprocess.run(['git','rev-list','--count','HEAD'],capture_output=True,text=True,timeout=5).stdout.strip()
                 h=subprocess.run(['git','rev-parse','--short','HEAD'],capture_output=True,text=True,timeout=5).stdout.strip()
@@ -631,25 +660,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except Exception: pass
             return self._json(info)
         if u.path=='/api/session':
-            global _game_root_pids
-            if not _game_root_pids: return self._json({'running':False})
-            procs=get_all_processes()
-            alive={x[0] for x in procs}
-            children={}
-            for pid,ppid,name in procs:
-                children.setdefault(ppid,[]).append(pid)
-            stack=list(_game_root_pids); tree=set(); running=False
-            while stack:
-                pid=stack.pop()
-                if pid in tree: continue
-                tree.add(pid)
-                if pid in alive: running=True
-                stack.extend(children.get(pid,[]))
-            if running:
-                _game_root_pids=tree
-                return self._json({'running':True})
-            _game_root_pids=set()
-            return self._json({'running':False})
+            return self._json({'running':game_tree_alive()})
         if u.path=='/api/fix':
             p=unquote(q.get('path',[''])[0])
             if not allowed(p) or not os.path.isfile(p): return self._json({'error':'not allowed'},403)
@@ -747,14 +758,26 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address=True; daemon_threads=True
 
 print('FFmpeg:', FFMPEG or 'НЕ НАЙДЕН — положи ffmpeg.exe в MeLab\\tools\\ffmpeg.exe')
-port=8765
-for p in range(8765,8785):
-    try: httpd=Server(('127.0.0.1',p),Handler); port=p; break
-    except OSError: continue
-else:
-    print('No free port'); sys.exit(1)
+restart_port=0
+if os.path.isfile(RESTART_FILE):
+    try: restart_port=int(open(RESTART_FILE).read().strip() or 0)
+    except Exception: restart_port=0
+    try: os.remove(RESTART_FILE)
+    except Exception: pass
+port=8765; httpd=None
+if restart_port:
+    for _ in range(20):
+        try: httpd=Server(('127.0.0.1',restart_port),Handler); port=restart_port; break
+        except OSError: time.sleep(0.25)
+if httpd is None:
+    for p in range(8765,8785):
+        try: httpd=Server(('127.0.0.1',p),Handler); port=p; break
+        except OSError: continue
+    else:
+        print('No free port'); sys.exit(1)
 url=f'http://localhost:{port}'
 print('==============================\n  MeLab is running\n  '+url+'\n  Ctrl+C to stop\n==============================')
-threading.Timer(0.8,lambda:webbrowser.open(url)).start()
+if not restart_port:
+    threading.Timer(0.8,lambda:webbrowser.open(url)).start()
 try: httpd.serve_forever()
 except KeyboardInterrupt: print('\nMeLab stopped.')

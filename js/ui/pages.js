@@ -371,6 +371,10 @@ export const pages = {
         <div style="display:flex;gap:9px;flex-wrap:wrap">
           <button class="btn" data-act="data-export">${I.down} Экспорт JSON</button>
           <button class="btn" data-act="data-import">${I.up} Импорт JSON</button>
+        </div>
+        <div class="p-sub" style="margin-top:14px" id="srv-ver">Сервер: ${window.__melabVerText || '…'}</div>
+        <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:9px">
+          <button class="btn" data-act="srv-restart"${DB.session ? ' disabled style="opacity:.45" title="Идёт игра — перезапуск недоступен"' : ''}>${I.refresh} Перезапустить сервер</button>
         </div></div>
       <div class="panel"><h3>Горячие клавиши</h3>
         <div class="hotkeys">

@@ -254,6 +254,42 @@ export const events = {
           const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'melab-backup.json'; a.click();
           setTimeout(() => URL.revokeObjectURL(a.href), 5000); this.toast('Экспорт сохранён', 'ok'); break }
         case 'data-import': stop(); $('#importfile').click(); break;
+case 'srv-restart': { stop();
+  if (this._restarting) break;
+  const go = async () => {
+    this._restarting = true;
+    let old = '';
+    try { old = ((await (await fetch('/api/version')).json()) || {}).instance || '' } catch {}
+    try { await fetch('/api/db', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(DB) }) } catch {}
+    let r = null;
+    try { r = await fetch('/api/restart', { method: 'POST' }) } catch {}
+    if (r && r.status === 409) { this._restarting = false; this.toast('Идёт игра — перезапуск недоступен', 'err'); return }
+    if (r && r.status === 404) { this._restarting = false; this.toast('Старый server.py: закрой консоль и запусти start.bat заново', 'err'); return }
+    if (!r || !r.ok) { this._restarting = false; this.toast('Сервер не отвечает — запусти start.bat', 'err'); return }
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(6,4,14,.93);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#e8e6f0;text-align:center;padding:20px';
+    ov.innerHTML = '<div style="font-size:17px;font-weight:600">Перезапуск сервера…</div><div style="opacity:.65">Вкладка обновится сама — как по F5</div>';
+    document.body.appendChild(ov);
+    const t0 = Date.now();
+    const tick = async () => {
+      if (Date.now() - t0 > 30000) {
+        ov.innerHTML = '<div style="font-size:17px;font-weight:600">Сервер не поднялся за 30 секунд</div><div style="opacity:.65">Посмотри консоль MeLab — возможно, ошибка в коде</div><button class="btn" id="srv-retry">Обновить вкладку</button>';
+        document.getElementById('srv-retry').onclick = () => location.reload();
+        return;
+      }
+      try {
+        const v = await (await fetch('/api/version', { cache: 'no-store' })).json();
+        if (v && v.instance && v.instance !== old) { location.reload(); return }
+      } catch {}
+      setTimeout(tick, 500);
+    };
+    setTimeout(tick, 700);
+  };
+  fetch('/api/session').then(r => r.ok ? r.json() : null).then(j => {
+    if (j && j.running) { this.toast('Идёт игра — перезапуск недоступен', 'err'); return }
+    go();
+  }).catch(() => this.toast('Сервер не отвечает — запусти start.bat', 'err'));
+  break }
         case 'data-reset': stop(); this.confirm('Сбросить всё к демо-библиотеке?', () =>
           this.undoable('Сброс выполнен', () => { resetLibrary(); location.reload() })); break;
         case 'cover-pick': stop(); this.coverPickId = id; $('#coverfile').click(); break;

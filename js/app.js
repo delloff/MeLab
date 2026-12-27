@@ -62,6 +62,8 @@ async function boot(){
     UI.init();
     fetch('/api/version').then(r => r.ok ? r.json() : null).then(v => {
       if (!v) return;
+      window.__melabVerText = 'v' + v.version + (v.build ? '.' + v.build : '') + (v.hash ? ' · ' + v.hash : '') + (v.dirty ? '*' : '') + ' · порт ' + (v.port || location.port);
+      const sv = document.getElementById('srv-ver'); if (sv) sv.textContent = 'Сервер: ' + window.__melabVerText;
       const el = document.querySelector('.side-foot .side-ver'); if (!el) return;
       el.textContent = 'MeLab v' + v.version + (v.build ? '.' + v.build : '');
     }).catch(() => {});
