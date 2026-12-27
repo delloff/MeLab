@@ -31,7 +31,8 @@ export const uid = p => p + Math.random().toString(36).slice(2, 9);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}` };
-export const hrs = n => (Math.round((n || 0) * 10) / 10).toLocaleString('ru-RU') + ' ч';
+export const hrs = n => { const t = Math.round((n || 0) * 60), h = Math.floor(t / 60), m = t % 60;
+  return h ? (m ? h + ' ч ' + m + ' мин' : h + ' ч') : m + ' мин' };
 export const snap = () => JSON.stringify(DB);
 export function restore(s){ try { DB = JSON.parse(s); save(); Bus.emit('change') } catch {} }
 export const byId = (arr, id) => DB[arr].find(x => x.id === id);
@@ -311,7 +312,9 @@ export function delPhoto(id){ DB.photos = DB.photos.filter(p => p.id !== id); sa
 export function startSession(gid){ DB.session = { g: gid, start: Date.now() }; save(); Bus.emit('session', gid) }
 export function stopSession(){ if (!DB.session) return 0;
   const g = byId('games', DB.session.g); const sec = (Date.now() - DB.session.start) / 1000;
-  if (g) { g.hours = (g.hours || 0) + sec / 3600; g.last = Date.now() }
+  if (g) { g.hours = (g.hours || 0) + sec / 3600; g.last = Date.now();
+    g.sessions = g.sessions || []; g.sessions.push({ s: DB.session.start, e: Date.now(), sec: Math.round(sec) });
+    if (g.sessions.length > 500) g.sessions = g.sessions.slice(-500) }
   const gid = DB.session.g;
   DB.session = null; save(); Bus.emit('session', gid); return sec }
 export function pruneMissingPaths(missing){

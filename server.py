@@ -679,6 +679,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self._json({'error':'bad'},400)
     def do_GET(self):
         u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path=='/api/ping':
+            return self._json({'ok':True,'instance':INSTANCE,'port':port})
         if u.path=='/api/log':
             lines=[]
             for fn in ('melab.log.1','melab.log'):
@@ -805,18 +807,27 @@ if os.path.isfile(RESTART_FILE):
     try: os.remove(RESTART_FILE)
     except Exception: pass
 NO_BROWSER='--no-browser' in sys.argv
-if not restart_port:
+_k32=ctypes.WinDLL('kernel32',use_last_error=True)
+_k32.CreateMutexW.restype=wintypes.HANDLE
+_k32.CreateMutexW.argtypes=[wintypes.LPVOID,wintypes.BOOL,wintypes.LPCWSTR]
+_mutex=None; _already=False
+for _ in range(20 if restart_port else 1):
+    _mutex=_k32.CreateMutexW(None,False,'MeLab_server_delloff')
+    _already=ctypes.get_last_error()==183
+    if not _already: break
+    time.sleep(0.25)
+if _already:
+    u='http://localhost:8765'
     import urllib.request
     for p in range(8765,8785):
         try:
-            with urllib.request.urlopen('http://127.0.0.1:%d/api/version'%p,timeout=0.5) as r:
+            with urllib.request.urlopen('http://127.0.0.1:%d/api/ping'%p,timeout=0.3) as r:
                 j=json.loads(r.read().decode('utf-8'))
-            if str(j.get('mode','')).startswith('portable'):
-                u='http://localhost:%d'%p
-                print('MeLab уже запущен: '+u)
-                if not NO_BROWSER: webbrowser.open(u)
-                sys.exit(0)
+            if j.get('ok'): u='http://localhost:%d'%j.get('port',p); break
         except Exception: pass
+    print('MeLab уже запущен: '+u)
+    if not NO_BROWSER: webbrowser.open(u)
+    sys.exit(0)
 port=8765; httpd=None
 if restart_port:
     for _ in range(20):

@@ -312,12 +312,15 @@ export const pages = {
       <div class="panel g-notes"><h3>Заметки и впечатления</h3>
         <div class="p-sub">Моя оценка ★ ${r ? rtxt : '—'} / 10 · описание с форматированием, как у групп</div>
         ${this.gameBio(g)}</div>
-      <div class="panel g-prog"><h3>Прогресс и достижения</h3>
-        <div class="prow"><input type="range" min="0" max="100" step="1" value="${g.progress || 0}" data-gprog="${g.id}" style="--fill:${g.progress || 0}%"><span class="pval" id="gprog-val">${g.progress || 0}%</span></div>
-        <div class="pbar"><i id="gprog-bar" style="width:${g.progress || 0}%"></i></div>
-        <div class="p-sub">Достижения</div>
-        <div class="g-ach"><input id="ach-done" type="number" min="0" value="${g.achDone || 0}" data-gach="${g.id}"><span class="p-sub">из</span><input id="ach-total" type="number" min="0" value="${g.achTotal || 0}" data-gach="${g.id}"><span class="pval" id="gach-val">${achPc}%</span></div>
-        <div class="pbar"><i id="gach-bar" style="width:${achPc}%"></i></div>
+      <div class="panel g-sessions"><h3>Сессии</h3>
+        ${(() => { const all = g.sessions || [], ss = all.slice(-50).reverse();
+          if (!ss.length) return '<div class="p-sub">Пока нет записанных сессий. История копится с каждого запуска игры через MeLab.</div>';
+          const wd = ['вс','пн','вт','ср','чт','пт','сб'], p2 = n => String(n).padStart(2, '0');
+          const dur = s => { if (s < 60) return '&lt; 1 мин'; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? (m ? h + ' ч ' + m + ' мин' : h + ' ч') : m + ' мин' };
+          const tm = t => { const d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()) };
+          return '<div class="p-sub" style="margin-bottom:8px">' + all.length + ' сессий · новые сверху</div><div style="display:flex;flex-direction:column;max-height:340px;overflow:auto;scrollbar-width:thin;scrollbar-color:#a855f766 transparent">' + ss.map(x => { const d = new Date(x.s);
+            return '<div style="display:flex;gap:10px;align-items:baseline;font-size:13px;padding:4px 0;border-bottom:1px solid #ffffff0d;flex-wrap:wrap"><span style="opacity:.65;min-width:108px">' + p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear() + ' · ' + wd[d.getDay()] + '</span><span style="opacity:.65;min-width:88px">' + tm(x.s) + '–' + tm(x.e || x.s + x.sec * 1000) + '</span><b>' + dur(x.sec) + '</b></div>';
+          }).join('') + '</div>'; })()}
       </div>
     </div>
     <div class="panel g-shots"><div class="row-head" style="margin-bottom:12px"><div class="row-title">Галерея <em>скриншотов</em></div>
