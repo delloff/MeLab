@@ -184,7 +184,7 @@ export const events = {
             }).catch(() => this.toast('Сначала заверши текущую сессию', 'info'));
           } else proceed();
           break }
-        case 'game-stop': stop(); { const sec = stopSession(); this.toast(`Сессия завершена: +${fmt(sec)}`, 'ok'); break }
+        case 'game-stop': stop(); { const sec = stopSession(); fetch('/api/session-stop', { method: 'POST' }).catch(() => {}); this.toast(`Сессия завершена: +${fmt(sec)}`, 'ok'); break }
         case 'game-add': stop(); this.gameModal(); break;
         case 'game-edit': stop(); this.gameModal(byId('games', id)); break;
 

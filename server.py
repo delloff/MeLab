@@ -564,6 +564,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(code); self.send_header('Content-Type','application/json; charset=utf-8')
         self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
+        global _game_root_pids
         u=urlparse(self.path); q=parse_qs(u.query)
         if u.path=='/api/restart':
             if game_tree_alive(): return self._json({'error':'game running'},409)
@@ -574,6 +575,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self._json({'ok':True})
             threading.Timer(0.4,lambda:os._exit(42)).start()
             return
+        if u.path=='/api/session-stop':
+            _game_root_pids.clear()
+            return self._json({'ok':True})
         if u.path=='/api/stop':
             if game_tree_alive(): return self._json({'error':'game running'},409)
             self._json({'ok':True})
@@ -623,7 +627,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
             p=(body.get('path') or '').strip().strip('"').strip()
             if body.get('game'):
-                global _game_root_pids
                 try:
                     if not p or not os.path.isfile(p):
                         return self._json({'error':'Файл не найден: '+p},404)

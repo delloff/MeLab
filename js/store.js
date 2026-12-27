@@ -174,6 +174,10 @@ export function normalizeLibrary(){
   const before = DB.artists.length;
   DB.artists = DB.artists.filter(ar => DB.albums.some(a => a.artist === ar.id));
   if (DB.artists.length !== before) changed = true;
+  for (const g of DB.games) if (g.sessions && g.sessions.length) {
+    const h = g.sessions.reduce((s, x) => s + (x.sec || 0), 0) / 3600;
+    if (Math.abs((g.hours || 0) - h) > 1e-6) { g.hours = h; changed = true; }
+  }
   if (changed) save();
   return changed;
 }
@@ -312,9 +316,10 @@ export function delPhoto(id){ DB.photos = DB.photos.filter(p => p.id !== id); sa
 export function startSession(gid){ DB.session = { g: gid, start: Date.now() }; save(); Bus.emit('session', gid) }
 export function stopSession(){ if (!DB.session) return 0;
   const g = byId('games', DB.session.g); const sec = (Date.now() - DB.session.start) / 1000;
-  if (g) { g.hours = (g.hours || 0) + sec / 3600; g.last = Date.now();
+  if (g) { g.last = Date.now();
     g.sessions = g.sessions || []; g.sessions.push({ s: DB.session.start, e: Date.now(), sec: Math.round(sec) });
-    if (g.sessions.length > 500) g.sessions = g.sessions.slice(-500) }
+    if (g.sessions.length > 500) g.sessions = g.sessions.slice(-500);
+    g.hours = g.sessions.reduce((s, x) => s + (x.sec || 0), 0) / 3600 }
   const gid = DB.session.g;
   DB.session = null; save(); Bus.emit('session', gid); return sec }
 export function pruneMissingPaths(missing){
