@@ -303,7 +303,7 @@ export const Player = {
     Bus.emit('toast', { msg: 'Готово: файл заменён совместимой копией в той же папке и играет', type: 'ok' });
   },
   playList(list, i = 0){ if (list.length) this.playTrack(list[i], [...list], i) },
-  playAlbum(albumId){ const list = DB.tracks.filter(t => t.album === albumId); this.playList(list, 0) },
+  playAlbum(albumId){ const list = DB.tracks.filter(t => t.album === albumId).sort((a, b) => { const d = t => { const dir = String(t.path || '').replace(/\\/g, '/').split('/').slice(-2, -1)[0] || ''; const m = dir.match(/^(?:cd|disc|disk|диск)\s*(\d+)$/i) || dir.match(/^(\d+)$/); if (m) return +m[1]; if (/bonus|бонус/i.test(dir)) return 900; if (/^(album|main|основн)/i.test(dir)) return 0; return 1; }; return (d(a) - d(b)) || ((a.no || 0) - (b.no || 0)); }); this.playList(list, 0) },
 
   async toggle(){
     if (!this.current) { const t = DB.tracks[0]; if (t) this.playList(DB.tracks, 0); return }

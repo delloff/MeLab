@@ -413,6 +413,8 @@ def scan_music(root):
             t=tags(p)
             base=re.sub(r'[\\/]\s*(?:cd|disc|disk|диск)\s*\d+$','',dirpath,flags=re.I)
             base=re.sub(r'[\\/]\s*\d+$','',base)
+            rel=os.path.relpath(dirpath,root).split(os.sep)
+            if len(rel)>=3: base=os.path.join(root,rel[0],rel[1])
             fi=folder_info(os.path.basename(base)) if os.path.normpath(base)!=os.path.normpath(root) else {'artist':'','year':0,'album':''}
             key=base
             b=buckets.setdefault(key,{'fi':fi,'dir':dirpath,'abase':base,'entries':[],'years':[]})
@@ -446,7 +448,16 @@ def scan_music(root):
         pic=find_pic(b['dir']) or find_pic(b['abase'])
         cover=pic if pic else (b['entries'][0][0] if b['entries'] else None)
         tracks=[]
-        for p,t in sorted(b['entries'],key=lambda e:e[1].get('no',0)):
+        def sec_key(e):
+            rel=os.path.relpath(os.path.dirname(e[0]),b['abase'])
+            part='' if rel=='.' else rel.split(os.sep)[0]
+            m=re.match(r'^(?:cd|disc|disk|диск)\s*(\d+)$',part,re.I) or re.match(r'^(\d+)$',part)
+            if m: o=int(m.group(1))
+            elif re.search(r'bonus|бонус',part,re.I): o=900
+            elif re.match(r'^(album|main|основн)',part,re.I): o=0
+            else: o=1
+            return (o,e[1].get('no',0))
+        for p,t in sorted(b['entries'],key=sec_key):
             tracks.append({'title':t.get('title') or re.sub(r'^\d+[\s._-]+','',os.path.splitext(os.path.basename(p))[0]),
                 'no':t.get('no',0),'dur':t.get('dur',0),'fmt':ext(p),'path':p,
                 'genre':t.get('genre',''),'year':t.get('year') or year,

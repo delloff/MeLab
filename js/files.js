@@ -1,6 +1,6 @@
 // MeLab — импорт и синхронизация папок через локальный сервер (только server mode).
 // Filesystem mode удалён, но все методы-«крючки» оставлены, чтобы app.js и страницы не падали.
-import { DB, save, uid, Bus, byId } from './store.js';
+import { DB, save, uid, Bus, byId, normalizeLibrary } from './store.js';
 import { Covers } from './covers.js';
 
 const durQueue = []; let durBusy = 0;
@@ -72,6 +72,7 @@ export const Files = {
     if (kind === 'photos') this.ingestPhotos(data, fid);
     if (kind === 'games') this.ingestGames(data, fid);
     this.pruneMissing(fid, kind, data);
+    normalizeLibrary();
     save();
     const d = k => DB[k].length - before[k];
     const sg = n => (n >= 0 ? '+' + n : '−' + Math.abs(n));

@@ -88,10 +88,14 @@ export const pages = {
   pAlbum(id){
     const a = byId('albums', id); if (!a) return empty('Альбом не найден');
     const ar = artistOf(a);
-    const discOf = t => { const dir = String(t.path || t.rel || '').replace(/\\/g, '/').split('/').slice(-2, -1)[0] || '';
-      const m = dir.match(/^(?:cd|disc|disk|диск)\s*(\d+)$/i) || dir.match(/^(\d+)$/); return m ? +m[1] : 1; };
-    const tracks = DB.tracks.filter(t => t.album === id).sort((x, y) => (discOf(x) - discOf(y)) || ((x.no || 0) - (y.no || 0)));
-    const multiDisc = new Set(tracks.map(discOf)).size > 1;
+    const secOf = t => { const dir = String(t.path || t.rel || '').replace(/\\/g, '/').split('/').slice(-2, -1)[0] || '';
+      const m = dir.match(/^(?:cd|disc|disk|диск)\s*(\d+)$/i) || dir.match(/^(\d+)$/);
+      if (m) return { o: +m[1], name: 'CD ' + +m[1] };
+      if (/bonus|бонус/i.test(dir)) return { o: 900, name: dir };
+      if (/^(album|main|основн)/i.test(dir)) return { o: 0, name: dir };
+      return { o: 1, name: dir }; };
+    const tracks = DB.tracks.filter(t => t.album === id).sort((x, y) => (secOf(x).o - secOf(y).o) || ((x.no || 0) - (y.no || 0)));
+    const multiDisc = new Set(tracks.map(t => secOf(t).name)).size > 1;
     const total = tracks.reduce((s, t) => s + (t.dur || 0), 0);
     return `<span class="back-link" data-act="goto" data-h="#/artist/${a.artist}">${I.back} ${esc(ar?.name || '')}</span>
     <div class="album-head">
@@ -112,8 +116,8 @@ export const pages = {
       </div>
     </div>
     ${this.bulkBar()}
-    <div class="tracklist">${(() => { let h = '', last = null; tracks.forEach((t, i) => { const d = discOf(t);
-      if (multiDisc && d !== last) { h += `<div class="disc-head">CD ${d}</div>`; last = d; }
+    <div class="tracklist">${(() => { let h = '', last = null; tracks.forEach((t, i) => { const s = secOf(t);
+      if (multiDisc && s.name !== last) { h += `<div class="disc-head">${esc(s.name)}</div>`; last = s.name; }
       h += this.trackRow(t, i); }); return h; })()}</div>`;
   },
   pMovies(){
