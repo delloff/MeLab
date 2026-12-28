@@ -7,7 +7,7 @@ import { $ } from './helpers.js';
 
 export const events = {
   bindGlobal(){
-    document.addEventListener('mousedown', e => { if (e.target.closest('[data-bio-cmd],[data-bio-color]')) e.preventDefault(); });
+    document.addEventListener('mousedown', e => { if (e.target.closest?.('[data-bio-cmd],[data-bio-color]')) e.preventDefault(); });
     document.addEventListener('paste', e => {
       const ar = document.getElementById('bio-area');
       if (!ar || !ar.contains(e.target)) return;
@@ -17,8 +17,8 @@ export const events = {
       this._bioDraft = ar.innerHTML;
     });
     document.addEventListener('click', e => {
-      const c = e.target.closest('[data-bio-cmd]'); if (c) { e.preventDefault(); this.bioCmd(c.dataset.bioCmd); return; }
-      const sw = e.target.closest('[data-bio-color]'); if (sw) { e.preventDefault(); this.bioCmd('foreColor', sw.dataset.bioColor); return; }
+      const c = e.target.closest?.('[data-bio-cmd]'); if (c) { e.preventDefault(); this.bioCmd(c.dataset.bioCmd); return; }
+      const sw = e.target.closest?.('[data-bio-color]'); if (sw) { e.preventDefault(); this.bioCmd('foreColor', sw.dataset.bioColor); return; }
     });
     document.addEventListener('selectionchange', () => {
       const ar = document.getElementById('bio-area'); const s = window.getSelection();
@@ -29,9 +29,10 @@ export const events = {
       if (el && el.tagName === 'IMG' && !el.dataset.fb) { el.dataset.fb = 1; el.src = Covers.album(7, 'MeLab') }
     }, true);
     document.addEventListener('click', e => {
-      const t = e.target.closest('[data-act]');
+      if (!(e.target instanceof Element)) return;
+      const t = e.target.closest?.('[data-act]');
       if (e.target.matches('[data-sel]')) return;
-      const rz = e.target.closest('.t-rate');
+      const rz = e.target.closest?.('.t-rate');
       if (rz && (!t || !rz.contains(t))) return;
       if (t && t.dataset.act === 'play-track') {
         const cell = t.querySelector('.t-rate');
@@ -40,7 +41,7 @@ export const events = {
           if (e.clientX >= cr.left && e.clientX <= cr.right && e.clientY >= rr.top && e.clientY <= rr.bottom) return;
         }
       }
-      if (!t) { if (!e.target.closest('.omni')) $('#omni-results').classList.remove('open'); return }
+      if (!t) { if (!e.target.closest?.('.omni')) $('#omni-results').classList.remove('open'); return }
       const act = t.dataset.act, id = t.dataset.id;
       const stop = () => { e.stopPropagation(); e.preventDefault() };
       switch (act) {
@@ -315,7 +316,7 @@ case 'srv-log': { stop();
   document.addEventListener('keydown', onKey);
   ov.addEventListener('click', e => {
     if (e.target === ov) { close(); return }
-    const b = e.target.closest('[data-log]'); if (!b) return;
+    const b = e.target.closest?.('[data-log]'); if (!b) return;
     if (b.dataset.log === 'close') close();
     if (b.dataset.log === 'refresh') load();
     if (b.dataset.log === 'copy') navigator.clipboard.writeText(body.textContent).then(() => this.toast('Лог скопирован', 'ok')).catch(() => this.toast('Не удалось скопировать', 'err'));
@@ -353,7 +354,7 @@ case 'srv-stop': { stop();
   document.addEventListener('keydown', onKey);
   ov.addEventListener('click', e => {
     if (e.target === ov) { if (!this._stopping) close(); return }
-    const b = e.target.closest('[data-stop]'); if (!b) return;
+    const b = e.target.closest?.('[data-stop]'); if (!b) return;
     if (b.dataset.stop === 'no') close();
     if (b.dataset.stop === 'yes') doStop();
     if (b.dataset.stop === 'reload') location.reload();
@@ -469,37 +470,37 @@ case 'srv-stop': { stop();
         rd.readAsText(f); el.value = ''; return }
     });
     document.addEventListener('dragstart', e => {
-      const d = e.target.closest('[data-drag]');
+      const d = e.target.closest?.('[data-drag]');
       if (d) { this.drag = { type: d.dataset.drag, idx: +d.dataset.idx }; d.classList.add('dragging');
         e.dataTransfer.effectAllowed = 'move'; return }
-      const c = e.target.closest('[data-coverdrop]');
+      const c = e.target.closest?.('[data-coverdrop]');
       if (c) this.drag = { type: 'cover', id: c.dataset.coverdrop };
     });
     document.addEventListener('dragend', () => { document.querySelectorAll('.dragging,.dragover').forEach(x => x.classList.remove('dragging', 'dragover')); this.drag = null });
     document.addEventListener('dragover', e => {
-      const d = e.target.closest('[data-drag]');
+      const d = e.target.closest?.('[data-drag]');
       if (d && this.drag && d.dataset.drag === this.drag.type) { e.preventDefault(); d.classList.add('dragover'); return }
-      const c = e.target.closest('[data-coverdrop]');
+      const c = e.target.closest?.('[data-coverdrop]');
       if (c && (this.drag?.type === 'cover' || e.dataTransfer.types.includes('Files'))) { e.preventDefault(); c.classList.add('dragover') }
-      const bgz = e.target.closest('[data-bgdrop]');
+      const bgz = e.target.closest?.('[data-bgdrop]');
       if (bgz && e.dataTransfer.types.includes('Files')) { e.preventDefault(); bgz.classList.add('dragover') }
     });
-    document.addEventListener('dragleave', e => { const d = e.target.closest('.dragover'); if (d && !d.contains(e.relatedTarget)) d.classList.remove('dragover') });
+    document.addEventListener('dragleave', e => { const d = e.target.closest?.('.dragover'); if (d && !d.contains(e.relatedTarget)) d.classList.remove('dragover') });
     document.addEventListener('drop', e => {
-      const d = e.target.closest('[data-drag]');
+      const d = e.target.closest?.('[data-drag]');
       if (d && this.drag && d.dataset.drag === this.drag.type) {
         e.preventDefault(); const to = +d.dataset.idx;
         if (this.drag.type === 'q') Player.moveQueue(this.drag.idx, to);
         else if (this.drag.type.startsWith('pl:')) reorderPl(this.drag.type.slice(3), this.drag.idx, to);
         this.drag = null; return;
       }
-      const c = e.target.closest('[data-coverdrop]');
+      const c = e.target.closest?.('[data-coverdrop]');
       if (c && e.dataTransfer.files.length) {
         e.preventDefault(); const f = e.dataTransfer.files[0];
         if (f.type.startsWith('image/')) { Covers.setCustom(c.dataset.coverdrop, f); Bus.emit('change'); this.toast('Обложка применена', 'ok') }
         this.drag = null;
       }
-      const bgz = e.target.closest('[data-bgdrop]');
+      const bgz = e.target.closest?.('[data-bgdrop]');
       if (bgz && e.dataTransfer.files.length) {
         e.preventDefault(); const f = e.dataTransfer.files[0];
         if (f.type.startsWith('image/')) {
