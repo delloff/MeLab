@@ -196,6 +196,11 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .tag-edit:hover{color:var(--violet2);border-color:var(--violet)}
 
 .tracklist{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:rgba(13,11,26,.6)}
+.disc-head{display:flex;align-items:center;justify-content:center;gap:12px;padding:20px 16px 10px;font-family:var(--font-d);font-size:14px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:var(--violet2)}
+.disc-head::before,.disc-head::after{content:'';flex:1;height:1px}
+.disc-head::before{background:linear-gradient(90deg,transparent,var(--line2))}
+.disc-head::after{background:linear-gradient(90deg,var(--line2),transparent)}
+.disc-head:first-child{padding-top:16px}
 .trow{display:grid;grid-template-columns:34px 26px 1fr auto auto auto auto;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid rgba(168,85,247,.07);cursor:pointer;transition:.14s;position:relative}
 .trow:last-child{border-bottom:none}
 .trow:hover{background:rgba(139,92,246,.09)}

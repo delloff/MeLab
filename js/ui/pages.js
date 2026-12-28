@@ -88,7 +88,10 @@ export const pages = {
   pAlbum(id){
     const a = byId('albums', id); if (!a) return empty('Альбом не найден');
     const ar = artistOf(a);
-    const tracks = DB.tracks.filter(t => t.album === id).sort((x, y) => (x.no || 0) - (y.no || 0));
+    const discOf = t => { const dir = String(t.path || t.rel || '').replace(/\\/g, '/').split('/').slice(-2, -1)[0] || '';
+      const m = dir.match(/^(?:cd|disc|disk|диск)\s*(\d+)$/i) || dir.match(/^(\d+)$/); return m ? +m[1] : 1; };
+    const tracks = DB.tracks.filter(t => t.album === id).sort((x, y) => (discOf(x) - discOf(y)) || ((x.no || 0) - (y.no || 0)));
+    const multiDisc = new Set(tracks.map(discOf)).size > 1;
     const total = tracks.reduce((s, t) => s + (t.dur || 0), 0);
     return `<span class="back-link" data-act="goto" data-h="#/artist/${a.artist}">${I.back} ${esc(ar?.name || '')}</span>
     <div class="album-head">
@@ -109,7 +112,9 @@ export const pages = {
       </div>
     </div>
     ${this.bulkBar()}
-    <div class="tracklist">${tracks.map((t, i) => this.trackRow(t, i)).join('')}</div>`;
+    <div class="tracklist">${(() => { let h = '', last = null; tracks.forEach((t, i) => { const d = discOf(t);
+      if (multiDisc && d !== last) { h += `<div class="disc-head">CD ${d}</div>`; last = d; }
+      h += this.trackRow(t, i); }); return h; })()}</div>`;
   },
   pMovies(){
     const q = this.fval('vq', '').toLowerCase(), genre = this.fval('vgenre', ''), tag = this.fval('vtag', ''), sort = this.fval('vsort', 'rating'), watched = this.fval('vwatched', '');

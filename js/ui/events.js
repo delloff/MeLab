@@ -53,7 +53,7 @@ export const events = {
           const lp = t.dataset.list || '';
           if (lp.startsWith('pl:')) { const pl = byId('playlists', lp.slice(3)); const list = plTracks(pl);
             Player.shuffle = false; Player.playList(list, Math.max(0, list.findIndex(x => x.id === id))); Player.queueSource = pl.id; this.updatePlayer(); break }
-          const alb = t.dataset.album; const list = alb ? DB.tracks.filter(x => x.album === alb).sort((a, b) => (a.no || 0) - (b.no || 0)) : DB.tracks;
+          const alb = t.dataset.album; const list = alb ? DB.tracks.filter(x => x.album === alb).sort((a, b) => { const d = t => { const m = String(t.path || '').replace(/\\/g, '/').split('/').slice(-2, -1)[0].match(/^(?:cd|disc|disk|диск)\s*(\d+)$/i); return m ? +m[1] : 1; }; return (d(a) - d(b)) || ((a.no || 0) - (b.no || 0)); }) : DB.tracks;
           Player.playList(list, Math.max(0, list.findIndex(x => x.id === id))); break }
         case 'omni-play': { stop(); const tr = byId('tracks', id); if (tr) Player.playTrack(tr); $('#omni-results').classList.remove('open'); $('#omni').value = ''; break }
         case 'play-album': stop(); Player.playAlbum(id); break;
