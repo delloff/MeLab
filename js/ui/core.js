@@ -17,8 +17,8 @@ export const UI = {
   init(){
     this.bindGlobal();
     Bus.on('change', () => this.render());
-    Bus.on('track', () => { this._playback = true; this.updatePlayer(); this.updateQuality(); this.syncPlaying(); setTimeout(() => { this._playback = false; }, 0); });
-    Bus.on('queue', () => { this._playback = true; this.renderQueue(); this.updatePlayer(); this.syncPlaying(); setTimeout(() => { this._playback = false; }, 0); });
+    Bus.on('track', () => { this.updatePlayer(); this.updateQuality(); this.syncPlaying(); this.syncQueue(); });
+    Bus.on('queue', () => { this.renderQueue(); this.updatePlayer(); this.syncPlaying(); });
     Bus.on('vol', () => this.updateVol());
     Bus.on('toast', d => this.toast(d.msg, d.type, d.action));
     Bus.on('goto', h => { location.hash = h });
@@ -43,7 +43,6 @@ export const UI = {
     $('#view').scrollTop = 0;
   },
   render(){
-    if (this._playback) return;
     const v = $('#view'); const r = this.route;
     const [_, page, id] = r.split('/');
     let html = '', actions = '';
@@ -88,8 +87,23 @@ export const UI = {
     el.innerHTML = `<span class="s-dot"></span><span class="s-name">${esc(g?.title || 'Игра')}</span><span class="s-time" id="session-time">${fmt((Date.now() - DB.session.start) / 1000)}</span><button class="btn sm" data-act="game-stop">Завершить</button>`;
   },
   syncPlaying(){
-    const id = Player.current && (Player.current.id || Player.current);
-    document.querySelectorAll('.trow').forEach(r => r.classList.toggle('playing', r.dataset.id === id));
+    const cur = Player.current;
+    document.querySelectorAll('.trow').forEach(r => {
+      const on = !!cur && r.dataset.id === cur.id;
+      r.classList.toggle('playing', on);
+      const cell = r.querySelector('.t-no');
+      if (!cell) return;
+      const wantEq = on && Player.playing;
+      if (wantEq && !cell.querySelector('.eq')) cell.innerHTML = '<span class="eq"><i></i><i></i><i></i></span>';
+      else if (!wantEq && cell.querySelector('.eq')) cell.textContent = r.dataset.no || '';
+    });
+  },
+  syncQueue(){
+    if ($('#nowplaying').classList.contains('hidden')) return;
+    const rows = document.querySelectorAll('#np-queue .qrow');
+    if (rows.length !== Player.queue.length) { this.renderQueue(); return; }
+    rows.forEach((r, i) => r.classList.toggle('cur', i === Player.qi));
+    $('#np-q-count').textContent = Player.queue.length ? `${Player.qi + 1} / ${Player.queue.length}` : '';
   },
   fval(key, def){ return this.f[key] ?? def },
   tick(dt){

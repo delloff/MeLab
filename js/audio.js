@@ -261,7 +261,6 @@ export const Player = {
     incPlay(t.id);
     this.media(t);
     Bus.emit('track');
-    Bus.emit('change');
   },
 
   async _tryPlay(url, seq, rate){

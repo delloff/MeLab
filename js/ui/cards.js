@@ -63,7 +63,7 @@ export const cards = {
   trackRow(t, i, opts = {}){
     const cur = Player.current?.id === t.id;
     const al = albumOf(t), ar = al && artistOf(al);
-    return `<div class="trow ${cur ? 'playing' : ''}" data-act="play-track" data-id="${t.id}" data-album="${t.album}" data-list="${opts.list || ''}" data-idx="${i}"
+    return `<div class="trow ${cur ? 'playing' : ''}" data-act="play-track" data-id="${t.id}" data-album="${t.album}" data-list="${opts.list || ''}" data-idx="${i}" data-no="${opts.seq ? i + 1 : (t.no || i + 1)}"
         ${opts.drag ? `draggable="true" data-drag="${opts.drag}" data-idx="${i}"` : ''}>
       <span class="t-no">${cur && Player.playing ? '<span class="eq"><i></i><i></i><i></i></span>' : (opts.seq ? i + 1 : (t.no || i + 1))}</span>
       <input type="checkbox" class="t-check" data-sel="${t.id}" ${this.sel.has(t.id) ? 'checked' : ''}>
