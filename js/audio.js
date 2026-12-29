@@ -230,6 +230,12 @@ export const Player = {
     this.current = t;
     this.playing = true;
 
+    if (this._bitOn() && t.src === 'file') {
+      if (await this._bitPlay(t, 0)) { incPlay(t.id); this.media(t); }
+      Bus.emit('track');
+      return;
+    }
+
     if (t.src === 'file') {
       if (!Files.ready(t.fid)) {
         this.playing = false;
@@ -303,6 +309,7 @@ export const Player = {
     Bus.emit('toast', { msg: 'Готово: файл заменён совместимой копией в той же папке и играет', type: 'ok' });
   },
   playList(list, i = 0){ if (list.length) this.playTrack(list[i], [...list], i) },
+  stopAll(){ if (this._bitOn()) this._bitCmd('stop'); this.pause(); },
   playAlbum(albumId){ const list = DB.tracks.filter(t => t.album === albumId).sort((a, b) => { const d = t => { const dir = String(t.path || '').replace(/\\/g, '/').split('/').slice(-2, -1)[0] || ''; const m = dir.match(/^(?:cd|disc|disk|диск)\s*(\d+)$/i) || dir.match(/^(\d+)$/); if (m) return +m[1]; if (/bonus|бонус/i.test(dir)) return 900; if (/^(album|main|основн)/i.test(dir)) return 0; return 1; }; return (d(a) - d(b)) || ((a.no || 0) - (b.no || 0)); }); this.playList(list, 0) },
 
   async toggle(){
@@ -312,12 +319,14 @@ export const Player = {
 
   pause(){
     this.playing = false;
+    if (this._bitOn() && this.current?.src === 'file') { const p = this.pos(); this._dPos = p; this._dPlaying = false; this._bitCmd('pause'); Bus.emit('track'); return; }
     if (this.gen) { this._genOff = this.gen.pos(); this.gen.stop(); this.gen = null }
     if (this.el) this.el.pause();
     Bus.emit('track');
   },
 
   async resume(){
+    if (this._bitOn() && this.current?.src === 'file') { const j = await this._bitCmd('resume'); if (j) { this._dStamp = performance.now(); this._dPlaying = true; this.playing = true; } Bus.emit('track'); return; }
     await this.ensure();
     this.playing = true;
     if (this.current?.src === 'file') {
@@ -334,6 +343,7 @@ export const Player = {
 
   seek(s){
     s = Math.max(0, Math.min(this.dur(), s));
+    if (this._bitOn() && this.current?.src === 'file') { this._dPos = s; this._dStamp = performance.now(); this._bitCmd('seek', { position: s }); Bus.emit('track'); return; }
     if (this.current?.src === 'file') {
       this.el.currentTime = s;
     } else if (this.gen) {
@@ -351,11 +361,13 @@ export const Player = {
 
   pos(){
     if (!this.current) return 0;
+    if (this._bitOn() && this.current.src === 'file') return Math.min(this._dDur || 1e9, (this._dPos || 0) + (this._dPlaying ? (performance.now() - this._dStamp) / 1000 : 0));
     return this.current.src === 'file' ? (this.el?.currentTime || 0) : (this.gen ? this.gen.pos() : (this._genOff || 0));
   },
 
   dur(){
     if (!this.current) return 0;
+    if (this._bitOn() && this.current.src === 'file') return this._dDur || this.current.dur || 0;
     return this.current.src === 'file' ? (this.el?.duration || this.current.dur || 0) : this.current.dur;
   },
 
@@ -390,6 +402,62 @@ export const Player = {
   removeQueue(i){ if (i === this.qi) return; this.queue.splice(i, 1); if (i < this.qi) this.qi--; Bus.emit('queue') },
   moveQueue(a, b){ const [m] = this.queue.splice(a, 1); this.queue.splice(b, 0, m);
     this.qi = this.queue.findIndex(x => x.id === this.current?.id); Bus.emit('queue') },
+
+  // ---------- Bit-Perfect: управление серверным WASAPI-плеером ----------
+  _bitOn(){ return !!(window.MeLabBit && window.MeLabBit.on); },
+  _bitName(){ return (window.MeLabOuts && window.MeLabOuts.name && window.MeLabOuts.name()) || ''; },
+  async _bitCmd(op, body){
+    try {
+      const r = await fetch('/api/direct/' + op, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.error) { Bus.emit('toast', { msg: 'Bit-Perfect: ' + (j.error || 'ошибка сервера'), type: 'err' }); return null; }
+      return j;
+    } catch { Bus.emit('toast', { msg: 'Bit-Perfect: сервер не отвечает', type: 'err' }); return null; }
+  },
+  async _bitPlay(t, offset){
+    if (this.el) this.el.pause();
+    this._dErr = false;
+    const j = await this._bitCmd('play', { path: t.path, offset: offset || 0, device_name: this._bitName() });
+    if (!j) { this.playing = false; return null; }
+    this._dPos = offset || 0; this._dDur = j.duration || t.dur || 0; this._dStamp = performance.now(); this._dPlaying = true;
+    this._dRate = j.sample_rate || 0; this._dBits = j.bit_depth || 0;
+    this._bitPollStart();
+    return j;
+  },
+  _bitPollStart(){
+    if (this._bitTimer) return;
+    this._bitTimer = setInterval(async () => {
+      if (!this._bitOn()) { this._bitPollStop(); return; }
+      let j = null;
+      try { const r = await fetch('/api/direct/status'); if (r.ok) j = await r.json(); } catch {}
+      if (!j) return;
+      if (j.error && !this._dErr) { this._dErr = true; this.playing = false; this._dPlaying = false; Bus.emit('toast', { msg: 'Bit-Perfect: ' + j.error, type: 'err' }); Bus.emit('track'); return; }
+      this._dPos = j.position || 0; this._dDur = j.duration || this._dDur; this._dStamp = performance.now();
+      this._dPlaying = !!j.playing; this._dRate = j.sample_rate || this._dRate; this._dBits = j.bit_depth || this._dBits;
+      if (j.playing !== this.playing) { this.playing = !!j.playing; Bus.emit('track'); }
+      if (j.ended) { this._dPlaying = false; this.next(); }
+    }, 500);
+  },
+  _bitPollStop(){ clearInterval(this._bitTimer); this._bitTimer = null; },
+  async bitEnable(){
+    if (this.el) this.el.pause();
+    if (this.current && this.current.src === 'file') { const p = this.pos(); if (await this._bitPlay(this.current, p)) this.playing = true; Bus.emit('track'); }
+    else this._bitPollStart();
+  },
+  async bitDisable(){
+    this._bitPollStop();
+    await this._bitCmd('stop');
+    const t = this.current, p = this._dPos || 0;
+    this._dPlaying = false;
+    if (t && t.src === 'file') { await this.playTrack(t); this.seek(p); }
+  },
+  async bitSwitch(name){
+    if (!this.current || this.current.src !== 'file') return;
+    const p = this.pos();
+    if (this.el) this.el.pause();
+    const j = await this._bitCmd('play', { path: this.current.path, offset: p, device_name: name });
+    if (j) { this._dPos = p; this._dStamp = performance.now(); this._dPlaying = true; this.playing = true; this._dRate = j.sample_rate || this._dRate; this._dBits = j.bit_depth || this._dBits; Bus.emit('track'); }
+  },
 
   media(t){
     if (!('mediaSession' in navigator)) return;

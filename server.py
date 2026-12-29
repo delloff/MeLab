@@ -1,6 +1,6 @@
 # MeLab — локальный сервер: сканирует папки по пути, читает теги, стримит файлы.
 import http.server, socketserver, json, os, re, threading, webbrowser, sys, mimetypes, subprocess
-import tagwrite, time, ctypes
+import tagwrite, time, ctypes, wasapi
 from ctypes import wintypes
 from urllib.parse import urlparse, parse_qs, unquote, quote
 
@@ -525,6 +525,7 @@ for cand in (os.path.join(os.getcwd(),'ffmpeg.exe'), os.path.join(os.getcwd(),'t
 if not FFMPEG:
     import shutil
     FFMPEG=shutil.which('ffmpeg') or ''
+wasapi.FFMPEG = FFMPEG
 
 _fix_lock=threading.Lock()
 _game_root_pids={}
@@ -577,12 +578,28 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         global _game_root_pids
         u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path.startswith('/api/direct/'):
+            ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
+            op=u.path.rsplit('/',1)[-1]
+            try:
+                if op=='play':
+                    p=(body.get('path') or '').strip().strip('"')
+                    if not p or not os.path.isfile(p) or not allowed(p): return self._json({'error':'Файл не найден или не разрешён'},403)
+                    return self._json(wasapi.play(p, float(body.get('offset') or 0), body.get('device_name') or ''))
+                if op=='pause': return self._json(wasapi.pause())
+                if op=='resume': return self._json(wasapi.resume())
+                if op=='seek': return self._json(wasapi.seek(float(body.get('position') or 0)))
+                if op=='stop': return self._json(wasapi.stop())
+            except Exception as e:
+                return self._json({'error':str(e)},500)
+            return self._json({'error':'bad direct op'},400)
         if u.path=='/api/restart':
             if game_tree_alive(): return self._json({'error':'game running'},409)
             try:
                 with open(RESTART_FILE,'w') as f: f.write(str(port))
             except Exception as e:
                 return self._json({'error':str(e)},500)
+            wasapi.stop()
             self._json({'ok':True})
             threading.Timer(0.4,lambda:os._exit(42)).start()
             return
@@ -591,6 +608,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._json({'ok':True})
         if u.path=='/api/stop':
             if game_tree_alive(): return self._json({'error':'game running'},409)
+            wasapi.stop()
             self._json({'ok':True})
             threading.Timer(0.4,lambda:os._exit(0)).start()
             return
@@ -697,6 +715,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self._json({'error':'bad'},400)
     def do_GET(self):
         u=urlparse(self.path); q=parse_qs(u.query)
+        if u.path=='/api/direct/status': return self._json(wasapi.status())
         if u.path=='/api/ping':
             return self._json({'ok':True,'instance':INSTANCE,'port':port})
         if u.path=='/api/log':

@@ -1,5 +1,6 @@
 // MeLab — радио-переключатель 3 выходов: один нативный AudioContext + setSinkId + дефолт Windows.
 import { Bus } from './store.js';
+import { Player } from './audio.js';
 
 const OUTS = [
   { key: 'hd490',   label: 'HD 490 PRO' },
@@ -11,6 +12,8 @@ const LS_SINK   = 'melab.outs.sinks';
 const LS_LABELS = 'melab.outs.labels';
 const LS_LOCK   = 'melab.outs.locked';
 let locked = localStorage.getItem(LS_LOCK) !== '0';
+const LS_BIT = 'melab.bitperfect';
+let bitOn = localStorage.getItem(LS_BIT) === '1';
 
 const readArr = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) && v.length === 3 ? v : d; } catch { return d; } };
 let activeIndex = (() => { const v = parseInt(localStorage.getItem(LS_ACTIVE), 10); return v >= 0 && v <= 2 ? v : 0; })();
@@ -63,6 +66,7 @@ async function selectOut(i){
     } catch (e) { console.error('[MeLab] setSinkId failed:', e); }
   }
   postDefault(i);
+  if (bitOn && Player.current && Player.current.src === 'file') Player.bitSwitch(nameFor(i));
 }
 
 function setSink(i, id, label){
@@ -83,7 +87,45 @@ async function refreshDevices(withPermission = true){
   return devices;
 }
 
-window.MeLabOuts = { selectOut, setSink, refreshDevices, sinks, labels, get active(){ return activeIndex; }, get devices(){ return devices; } };
+window.MeLabOuts = { selectOut, setSink, refreshDevices, sinks, labels, name: () => nameFor(activeIndex), get active(){ return activeIndex; }, get devices(){ return devices; } };
+
+// ---------- Bit-Perfect (WASAPI Exclusive) ----------
+const BIT_ICON = '<svg viewBox="0 0 24 24"><path d="M3 12h2l2-5 3 10 3-14 3 12 2-3h3"/></svg>';
+function fmtRate(r){ const k = (r || 0) / 1000; return (k % 1 ? k.toFixed(1) : String(k)) + ' kHz'; }
+function mountBit(host){
+  const outs = host || document.querySelector('.sb-outs');
+  if (!outs || outs.querySelector('.sb-bitperfect')) return;
+  const el = document.createElement('div');
+  el.className = 'sb-bitperfect';
+  el.innerHTML = '<div class="bp-l"><div class="bp-t">' + BIT_ICON + '<span>Bit-Perfect</span></div><div class="bp-s"></div></div><div class="bp-sw"><i></i></div>';
+  el.onclick = () => setBit(!bitOn);
+  outs.appendChild(el);
+  paintBit();
+}
+function paintBit(st){
+  const el = document.querySelector('.sb-bitperfect');
+  if (!el) return;
+  el.classList.toggle('on', bitOn);
+  const s = el.querySelector('.bp-s');
+  if (!bitOn) { s.textContent = 'Микшер Windows (Shared)'; s.classList.remove('live'); return; }
+  if (st && st.playing && st.sample_rate) { s.textContent = 'WASAPI · ' + fmtRate(st.sample_rate) + ' / ' + (st.bit_depth || 16) + '-bit'; s.classList.add('live'); }
+  else { s.textContent = 'WASAPI Exclusive готов'; s.classList.remove('live'); }
+}
+async function setBit(v){
+  bitOn = v;
+  localStorage.setItem(LS_BIT, v ? '1' : '0');
+  paintBit();
+  if (v) await Player.bitEnable(); else await Player.bitDisable();
+  bitPoll();
+}
+let _bitT = null;
+async function bitPoll(){
+  clearTimeout(_bitT);
+  if (!bitOn) return;
+  try { const r = await fetch('/api/direct/status'); if (r.ok) paintBit(await r.json()); } catch {}
+  _bitT = setTimeout(bitPoll, 1000);
+}
+window.MeLabBit = { get on(){ return bitOn; }, set: setBit };
 
 // ---------- UI ----------
 const css = `
@@ -104,6 +146,18 @@ const css = `
 .outs-lock.pop svg{animation:lockpop .3s ease}
 @keyframes lockpop{0%{transform:scale(.75) rotate(-6deg)}60%{transform:scale(1.15) rotate(3deg)}100%{transform:scale(1) rotate(0)}}
 .outs-panel select:disabled{opacity:.55;cursor:not-allowed}
+.sb-bitperfect{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);cursor:pointer;transition:border-color .2s ease,background .2s ease;user-select:none}
+.sb-bitperfect:hover{background:rgba(255,255,255,.05)}
+.sb-bitperfect.on{border-color:rgba(168,85,247,.45)}
+.bp-l{min-width:0}
+.bp-t{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text)}
+.bp-t svg{width:14px;height:14px;color:var(--violet2);flex:none}
+.bp-s{margin-top:2px;font-size:10px;color:rgba(255,255,255,.5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bp-s.live{color:#c4b5fd}
+.bp-sw{flex:none;width:34px;height:18px;border-radius:999px;background:rgba(255,255,255,.14);position:relative;transition:background .2s ease,box-shadow .2s ease}
+.bp-sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .2s ease;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.sb-bitperfect.on .bp-sw{background:linear-gradient(135deg,var(--violet),var(--magenta));box-shadow:0 0 10px rgba(168,85,247,.45)}
+.sb-bitperfect.on .bp-sw i{left:18px}
 `;
 const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
@@ -125,6 +179,7 @@ function mountButtons(){
   box.querySelectorAll('.out-btn').forEach(b => {
     b.onclick = () => { selectOut(+b.dataset.out).catch(e => console.error('[MeLab] selectOut failed:', e)); };
   });
+  mountBit(box);
   if (anchor) foot.insertBefore(box, anchor); // сверху вниз: аудио -> статистика -> версия
   else foot.prepend(box);
   paintButtons();
@@ -188,13 +243,16 @@ function fillSelects(){
 
 mountButtons();
 mountSettings();
+mountBit();
+bitPoll();
+Bus.on('track', () => { if (bitOn) bitPoll(); });
 Bus.on('change', mountSettings);
 window.addEventListener('hashchange', mountSettings);
 let moQueued = false;
 const mo = new MutationObserver(() => {
   if (moQueued) return;
   moQueued = true;
-  requestAnimationFrame(() => { moQueued = false; mountButtons(); mountSettings(); });
+  requestAnimationFrame(() => { moQueued = false; mountButtons(); mountSettings(); mountBit(); });
 });
 mo.observe(document.body, { childList: true, subtree: true });
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
