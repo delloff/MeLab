@@ -716,6 +716,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         u=urlparse(self.path); q=parse_qs(u.query)
         if u.path=='/api/direct/status': return self._json(wasapi.status())
+        if u.path=='/api/direct/devices': return self._json(wasapi.devices())
         if u.path=='/api/ping':
             return self._json({'ok':True,'instance':INSTANCE,'port':port})
         if u.path=='/api/log':

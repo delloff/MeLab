@@ -37,6 +37,12 @@ def find_device(name):
     if cand: return cand[0][0]
     raise RuntimeError('Нет WASAPI-выходов')
 
+def devices():
+    apis = sd.query_hostapis()
+    return [{'id': i, 'name': d['name'], 'api': apis[d['hostapi']]['name'],
+             'rate': int(d['default_samplerate']), 'ch': d['max_output_channels']}
+            for i, d in enumerate(sd.query_devices()) if d['max_output_channels'] > 0]
+
 def _meta(path):
     e = path.lower().rsplit('.', 1)[-1]
     try:
@@ -48,43 +54,49 @@ def _meta(path):
             i = MP3(path).info; return int(i.sample_rate), 16, int(i.channels), float(i.length)
         import mutagen
         i = mutagen.File(path).info
-        return int(i.sample_rate), 16, int(getattr(i, 'channels', 2)), float(i.length)
+        return int(i.sample_rate), int(getattr(i, 'bits_per_sample', 16) or 16), int(getattr(i, 'channels', 2)), float(i.length)
     except Exception:
         return 44100, 16, 2, 0.0
 
 class SFReader:
-    def __init__(self, path):
+    def __init__(self, path, dtype):
         self.f = sf.SoundFile(path)
         self.rate = self.f.samplerate; self.ch = self.f.channels
         self.bits = {'PCM_16': 16, 'PCM_24': 24, 'PCM_32': 32, 'FLOAT': 32}.get(self.f.subtype, 16)
-        self.dtype = 'int16' if self.bits == 16 else 'int32'
+        self.dtype = dtype
         self.frames = len(self.f)
     def seek(self, fr): self.f.seek(max(0, min(fr, self.frames)))
     def read(self, n): return self.f.read(n, dtype=self.dtype, always_2d=True)
     def close(self): self.f.close()
 
 class FFReader:
-    def __init__(self, path, offset=0):
+    CODECS = {'int16': ('s16le', 'pcm_s16le', '<i2'),
+              'int32': ('s32le', 'pcm_s32le', '<i4'),
+              'float32': ('f32le', 'pcm_f32le', '<f4')}
+    def __init__(self, path, dtype, rate, offset=0):
         if not FFMPEG: raise RuntimeError('Нужен ffmpeg для этого формата')
-        self.rate, self.bits, self.ch, dur = _meta(path)
-        self.dtype = 'int16'; self.frames = int(dur * self.rate)
+        r, bits, ch, dur = _meta(path)
+        self.rate = rate or r; self.ch = ch; self.dtype = dtype
+        self.frames = int(dur * self.rate)
+        self.np = self.CODECS[dtype][2]
         self.path = path; self.proc = None; self._spawn(offset)
     def _spawn(self, off):
         self.close()
+        fmt, codec, _ = self.CODECS[self.dtype]
         cmd = [FFMPEG, '-v', 'error']
         if off > 0: cmd += ['-ss', '%.3f' % off]
-        cmd += ['-i', self.path, '-f', 's16le', '-acodec', 'pcm_s16le',
+        cmd += ['-i', self.path, '-f', fmt, '-acodec', codec,
                 '-ar', str(self.rate), '-ac', str(self.ch), '-']
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.left = self.frames - int(off * self.rate)
     def seek(self, fr): self._spawn(fr / self.rate)
     def read(self, n):
-        if self.left <= 0: return np.zeros((0, self.ch), dtype='int16')
-        want = min(n, self.left) * self.ch * 2
-        buf = self.proc.stdout.read(want)
-        if not buf: self.left = 0; return np.zeros((0, self.ch), dtype='int16')
-        self.left -= len(buf) // (self.ch * 2)
-        return np.frombuffer(buf, dtype='<i2').reshape(-1, self.ch)
+        if self.left <= 0: return np.zeros((0, self.ch), dtype=self.np)
+        sz = self.ch * np.dtype(self.np).itemsize
+        buf = self.proc.stdout.read(min(n, self.left) * sz)
+        if not buf: self.left = 0; return np.zeros((0, self.ch), dtype=self.np)
+        self.left -= len(buf) // sz
+        return np.frombuffer(buf, dtype=self.np).reshape(-1, self.ch)
     def close(self):
         if self.proc:
             try: self.proc.stdout.close()
@@ -93,15 +105,9 @@ class FFReader:
             except Exception: pass
             self.proc = None
 
-def _open(path):
-    try: return SFReader(path)
-    except Exception: return FFReader(path)
-
-def _run(reader, dev, offset, stop):
+def _run(stream, reader, offset, stop):
     try:
-        with sd.OutputStream(samplerate=reader.rate, channels=reader.ch, dtype=reader.dtype,
-                             device=dev, blocksize=2048,
-                             extra_settings=sd.WasapiSettings(exclusive=True)) as stream:
+        with stream:
             reader.seek(int(offset * reader.rate))
             written = int(offset * reader.rate)
             while not stop.is_set():
@@ -136,15 +142,45 @@ def play(path, offset=0.0, device_name=''):
         _join()
         _stop = threading.Event(); stop = _stop
         _seek_to[0] = None
-        reader = _open(path)
         dev = find_device(device_name)
-        _st.update({'playing': True, 'position': float(offset), 'duration': reader.frames / reader.rate,
-                    'sample_rate': reader.rate, 'bit_depth': reader.bits, 'ended': False, 'error': '',
-                    'path': path, 'device': device_name})
-        _worker = threading.Thread(target=_run, args=(reader, dev, float(offset), stop), daemon=True)
+        dinfo = sd.query_devices(dev)
+        native, bits, ch, dur = _meta(path)
+        devrate = int(dinfo['default_samplerate'])
+        ladder = list(dict.fromkeys(['int16' if bits == 16 else 'int32', 'int32', 'float32']))
+        sf_ok = True
+        try:
+            p = sf.SoundFile(path); p.close()
+        except Exception:
+            sf_ok = False
+        cands = ([('sf', dt, native) for dt in ladder] if sf_ok else []) + \
+                [('ff', dt, native) for dt in ladder] + [('ff', 'int32', devrate)]
+        last = None; reader = None; stream = None; used_rate = native
+        for kind, dt, rate in cands:
+            if not rate: continue
+            try:
+                reader = SFReader(path, dt) if kind == 'sf' else FFReader(path, dt, rate)
+            except Exception as e:
+                last = e; continue
+            try:
+                stream = sd.OutputStream(samplerate=rate, channels=reader.ch, dtype=dt,
+                                         device=dev, blocksize=0,
+                                         extra_settings=sd.WasapiSettings(exclusive=True))
+                used_rate = rate
+                break
+            except Exception as e:
+                last = e
+                try: reader.close()
+                except Exception: pass
+                reader = None
+        if stream is None:
+            raise RuntimeError('WASAPI Exclusive не открылся на «%s»: %s' % (dinfo['name'], last))
+        _st.update({'playing': True, 'position': float(offset), 'duration': reader.frames / used_rate,
+                    'sample_rate': used_rate, 'bit_depth': bits, 'ended': False, 'error': '',
+                    'path': path, 'device': dinfo['name']})
+        _worker = threading.Thread(target=_run, args=(stream, reader, float(offset), stop), daemon=True)
         _worker.start()
-        return {'ok': True, 'sample_rate': reader.rate, 'bit_depth': reader.bits,
-                'duration': reader.frames / reader.rate}
+        return {'ok': True, 'sample_rate': used_rate, 'bit_depth': bits,
+                'duration': reader.frames / used_rate}
 
 def pause():
     global _paused_pos
