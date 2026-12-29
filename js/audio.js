@@ -470,15 +470,14 @@ export const Player = {
     this._dPlaying = false; this._dPos = p;
     const t = this.current;
     if (t && t.src === 'file') {
-      await this.ensure(this._fileRate || null);
-      if (!this.el.getAttribute('src')) {
-        const url = await Files.url(t.fid).catch(() => null);
-        if (url) { this.el.src = url; this.el.load(); }
-      }
-      if (this.el.getAttribute('src')) {
+      await this.ensure(null);
+      const url = Files.urlSync(t.fid) || (await Files.url(t.fid).catch(() => null));
+      const el = this.el;
+      if (url && el.getAttribute('src') !== url) { el.src = url; el.load(); }
+      if (el.getAttribute('src')) {
         await this._seekEl(p);
         this.playing = true;
-        this.el.play().catch(() => {});
+        el.play().catch(() => {});
       } else { await this.playTrack(t); this.seek(p); }
       Bus.emit('track');
     }
