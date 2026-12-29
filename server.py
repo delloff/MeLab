@@ -82,6 +82,9 @@ def load_lib():
 def save_lib(obj):
     tmp = LIB_FILE + '.tmp'
     with open(tmp,'w',encoding='utf-8') as f: json.dump(obj,f,ensure_ascii=False)
+    try:
+        if os.path.isfile(LIB_FILE): os.replace(LIB_FILE, LIB_FILE + '.prev')
+    except Exception: pass
     os.replace(tmp,LIB_FILE)
 
 def load_roots():
@@ -357,6 +360,7 @@ AUDIO={'mp3','flac','m4a','ogg','wav','opus'}
 VIDEO={'mp4','webm','m4v','mkv','avi','mov'}
 IMG={'jpg','jpeg','png','webp','gif','avif'}
 PICN=['cover.jpg','folder.jpg','front.jpg','album.jpg','poster.jpg','cover.png','folder.png','front.png','album.png','poster.png']
+TYPE_DIRS={'albums':'album','album':'album','singles':'single','single':'single','ep':'ep','eps':'ep','compilations':'comp','compilation':'comp','сборники':'comp'}
 def ext(n): return n.rsplit('.',1)[-1].lower()
 def strip_year(s):
     return re.sub(r'\s*[\[(]\s*(?:19|20)\d{2}\s*[\])]\s*','',s).strip(' -–—_.')
@@ -414,20 +418,29 @@ def scan_music(root):
             base=re.sub(r'[\\/]\s*(?:cd|disc|disk|диск)\s*\d+$','',dirpath,flags=re.I)
             base=re.sub(r'[\\/]\s*\d+$','',base)
             rel=os.path.relpath(dirpath,root).split(os.sep)
-            if len(rel)>=3: base=os.path.join(root,rel[0],rel[1])
+            kind='album'
+            if len(rel)>=2 and rel[1].lower() in TYPE_DIRS:
+                kind=TYPE_DIRS[rel[1].lower()]
+                if len(rel)>=3: base=os.path.join(root,rel[0],rel[1],rel[2])
+            elif len(rel)>=3:
+                base=os.path.join(root,rel[0],rel[1])
             fi=folder_info(os.path.basename(base)) if os.path.normpath(base)!=os.path.normpath(root) else {'artist':'','year':0,'album':''}
             key=base
-            b=buckets.setdefault(key,{'fi':fi,'dir':dirpath,'abase':base,'entries':[],'years':[]})
+            b=buckets.setdefault(key,{'fi':fi,'dir':dirpath,'abase':base,'kind':kind,'entries':[],'years':[]})
             y=t.get('year') or 0
             if y: b['years'].append(y)
             b['entries'].append((p,t))
     def parent_pic(base):
-        return find_pic(os.path.dirname(base)) or find_pic(base)
+        d=os.path.dirname(base)
+        if os.path.basename(d).lower() in TYPE_DIRS: d=os.path.dirname(d)
+        return find_pic(d) or find_pic(base)
     albums=[]
     for b in buckets.values():
         year=b['fi'].get('year') or 0
         if not year and b['years']: year=b['years'][0]
-        aa=os.path.basename(os.path.dirname(b['abase'])) or ''
+        adir=os.path.dirname(b['abase'])
+        if os.path.basename(adir).lower() in TYPE_DIRS: adir=os.path.dirname(adir)
+        aa=os.path.basename(adir) or ''
         if not aa:
             counts={}
             for p,t in b['entries']:
@@ -462,7 +475,7 @@ def scan_music(root):
                 'no':t.get('no',0),'dur':t.get('dur',0),'fmt':ext(p),'path':p,
                 'genre':t.get('genre',''),'year':t.get('year') or year,
                 'bitrate':t.get('bitrate',0),'srate':t.get('srate',0)})
-        albums.append({'artist':aa,'title':title,'year':year,
+        albums.append({'artist':aa,'title':title,'year':year,'kind':b.get('kind','album'),
             'genre':b['entries'][0][1].get('genre','') if b['entries'] else '',
             'cover':cover,'artist_cover':apic,'tracks':tracks})
     return {'albums':albums}

@@ -5,15 +5,20 @@ import { Covers } from '../covers.js';
 import { I, chip, rateBadge, coverDrop } from './helpers.js';
 
 export const cards = {
+  relLabel(k){ return { album: 'Альбом', single: 'Сингл', ep: 'EP', comp: 'Сборник' }[k || 'album'] || 'Альбом'; },
+  relBadge(a){ const k = a.kind || 'album'; if (k === 'album') return '';
+    const txt = { single: 'SINGLE', ep: 'EP', comp: 'СБОРНИК' }[k] || k.toUpperCase();
+    return `<span class="rel-badge ${k}">${txt}</span>`; },
   albumCard(a, i = 0){
     const ar = artistOf(a);
     return `<div class="card" style="animation-delay:${Math.min(i * 40, 400)}ms" data-act="goto" data-h="#/album/${a.id}" data-coverdrop="${a.id}">
       <div class="card-cover"><img src="${Covers.src('album', a)}" alt="" loading="lazy">
+        ${this.relBadge(a)}
         ${rateBadge(a.id)}
         <button class="play-fab" data-act="play-album" data-id="${a.id}" title="Слушать альбом">${I.play}</button>
       </div>
       <div class="card-body"><div class="card-title">${esc(a.title)}</div>
-        <div class="card-sub">${esc(ar?.name || '')} · ${a.year || '—'}</div>
+        <div class="card-sub">${esc(ar?.name || '')} · ${a.year || '—'}${(a.kind && a.kind !== 'album') ? ' · ' + this.relLabel(a.kind) : ''}</div>
         <div class="card-tags">${albumTags(a).slice(0, 3).map(t => chip(t)).join('')}</div>
       </div>${coverDrop(a.id)}</div>`;
   },

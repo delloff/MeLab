@@ -70,7 +70,19 @@ export const pages = {
   },
   pArtist(id){
     const a = byId('artists', id); if (!a) return empty('Артист не найден');
-    const albums = DB.albums.filter(al => al.artist === id).sort((x, y) => (y.year || 0) - (x.year || 0));
+    const all = DB.albums.filter(al => al.artist === id);
+    const kindOf = al => al.kind || 'album';
+    const counts = { album: 0, ep: 0, single: 0, comp: 0 };
+    all.forEach(al => { counts[kindOf(al)] = (counts[kindOf(al)] || 0) + 1; });
+    const kf = this.fval('akind', '');
+    const albums = all.filter(al => !kf || kindOf(al) === kf).sort((x, y) => (y.year || 0) - (x.year || 0));
+    const chips = `<div class="filters rel-filters">
+      <button class="fchip ${!kf ? 'on' : ''}" data-act="fchip" data-key="akind" data-id="">Все</button>
+      ${counts.album ? `<button class="fchip ${kf === 'album' ? 'on' : ''}" data-act="fchip" data-key="akind" data-id="album">Альбомы</button>` : ''}
+      ${counts.ep ? `<button class="fchip ${kf === 'ep' ? 'on' : ''}" data-act="fchip" data-key="akind" data-id="ep">EP</button>` : ''}
+      ${counts.single ? `<button class="fchip ${kf === 'single' ? 'on' : ''}" data-act="fchip" data-key="akind" data-id="single">Синглы</button>` : ''}
+      ${counts.comp ? `<button class="fchip ${kf === 'comp' ? 'on' : ''}" data-act="fchip" data-key="akind" data-id="comp">Сборники</button>` : ''}
+    </div>`;
     const tracks = DB.tracks.filter(t => t.artist === id);
     const hrsT = tracks.reduce((s, t) => s + (t.dur || 0), 0) / 3600;
     return `<span class="back-link" data-act="goto" data-h="#/music">${I.back} Музыка</span>
@@ -83,7 +95,8 @@ export const pages = {
       <button class="btn" data-act="queue-artist" data-id="${a.id}">${I.queue} В очередь</button></div></div></div>
     <aside class="ap-bio">${this.artistBio(a)}</aside>
     </div>
-    <div class="grid albums">${albums.map((al, i) => this.albumCard(al, i)).join('')}</div>`;
+    ${chips}
+    ${albums.length ? `<div class="grid albums">${albums.map((al, i) => this.albumCard(al, i)).join('')}</div>` : empty('В этой категории пусто', 'Смени фильтр выше')}`;
   },
   pAlbum(id){
     const a = byId('albums', id); if (!a) return empty('Альбом не найден');
@@ -101,7 +114,7 @@ export const pages = {
     <div class="album-head">
       <div class="album-cover-big" data-coverdrop="${a.id}"><img src="${Covers.src('album', a)}" alt="">${coverDrop(a.id)}</div>
       <div class="album-info">
-        <div class="page-sub" style="margin:0">АЛЬБОМ</div>
+        <div class="page-sub" style="margin:0">${this.relLabel(a.kind).toUpperCase()}</div>
         <h1>${esc(a.title)}</h1>
         <span class="by" data-act="goto" data-h="#/artist/${a.artist}">${esc(ar?.name || '')}</span>
         <div class="album-meta"><span>${a.year || '—'}</span><span class="dot-sep"></span><span>${esc(a.genre || '')}</span><span class="dot-sep"></span><span>${tracks.length} треков</span><span class="dot-sep"></span><span>${fmt(total)}</span><span class="dot-sep"></span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span></div>

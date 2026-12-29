@@ -201,6 +201,12 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .disc-head::before{background:linear-gradient(90deg,transparent,var(--line2))}
 .disc-head::after{background:linear-gradient(90deg,var(--line2),transparent)}
 .disc-head:first-child{padding-top:16px}
+.rel-badge{position:absolute;top:8px;right:8px;z-index:2;padding:3px 7px;border-radius:6px;font-size:9px;font-weight:800;letter-spacing:.8px;background:rgba(8,5,18,.78);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.14);color:#e8e6f0;pointer-events:none}
+.rel-badge.single{color:#22d3ee;border-color:rgba(34,211,238,.5);box-shadow:0 0 10px rgba(34,211,238,.25)}
+.rel-badge.ep{color:#c084fc;border-color:rgba(168,85,247,.55);box-shadow:0 0 10px rgba(168,85,247,.28)}
+.rel-badge.comp{color:#fbbf24;border-color:rgba(251,191,36,.5);box-shadow:0 0 10px rgba(251,191,36,.25)}
+.filters.rel-filters{position:relative;z-index:4;margin:12px 0;justify-content:flex-end}
+.filters.rel-filters + .grid{margin-top:0}
 .trow{display:grid;grid-template-columns:34px 26px 1fr auto auto auto auto;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid rgba(168,85,247,.07);cursor:pointer;transition:.14s;position:relative}
 .trow:last-child{border-bottom:none}
 .trow:hover{background:rgba(139,92,246,.09)}
@@ -616,7 +622,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .bio-area::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--violet),#6d28d9);border-radius:8px}
 .bio-area::-webkit-scrollbar-thumb:hover{background:var(--magenta)}
 .bio-acts{display:flex;gap:8px;justify-content:flex-end}
-.artist-top{margin:0 -30px 26px;padding:0 30px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,860px) minmax(0,1fr);gap:16px;row-gap:16px;align-items:start}
+.artist-top{margin:0 -30px 10px;padding:0 30px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,860px) minmax(0,1fr);gap:16px;row-gap:16px;align-items:start}
 .artist-top .artist-hero{grid-column:1/-1;grid-row:1;align-self:stretch;margin-bottom:0}
 .ap-bio{grid-column:2/4;grid-row:1;position:relative;z-index:2;min-width:0;padding:24px 24px 24px 0}
 .ap-bio::-webkit-scrollbar{width:8px}

@@ -1,6 +1,6 @@
 // MeLab — импорт и синхронизация папок через локальный сервер (только server mode).
 // Filesystem mode удалён, но все методы-«крючки» оставлены, чтобы app.js и страницы не падали.
-import { DB, save, uid, Bus, byId, normalizeLibrary } from './store.js';
+import { DB, save, uid, Bus, byId, normalizeLibrary, adoptOrphans } from './store.js';
 import { Covers } from './covers.js';
 
 const durQueue = []; let durBusy = 0;
@@ -72,6 +72,7 @@ export const Files = {
     if (kind === 'photos') this.ingestPhotos(data, fid);
     if (kind === 'games') this.ingestGames(data, fid);
     this.pruneMissing(fid, kind, data);
+    adoptOrphans();
     normalizeLibrary();
     save();
     const d = k => DB[k].length - before[k];
@@ -100,9 +101,10 @@ export const Files = {
       let artist = DB.artists.find(a => a.name === al.artist);
       if (!artist) { artist = { id: uid('a'), name: al.artist, country: '', genre: al.genre || '', seed: Math.floor(Math.random() * 9999), src: 'file', root: fid }; DB.artists.push(artist) }
       else if (al.genre && artist.genre !== al.genre) { artist.genre = al.genre }
-      let album = DB.albums.find(a => a.root === fid && a.title.toLowerCase() === al.title.toLowerCase() && (a.year || 0) === (al.year || 0));
-      if (!album) { album = { id: uid('al'), artist: artist.id, title: al.title, year: al.year, genre: al.genre || '', seed: Math.floor(Math.random() * 9999), src: 'file', root: fid }; DB.albums.push(album); DB.added[album.id] = Date.now() }
+      let album = DB.albums.find(a => a.root === fid && a.title.toLowerCase() === al.title.toLowerCase() && (a.year || 0) === (al.year || 0) && (a.kind || 'album') === (al.kind || 'album'));
+      if (!album) { album = { id: uid('al'), artist: artist.id, title: al.title, year: al.year, genre: al.genre || '', kind: al.kind || 'album', seed: Math.floor(Math.random() * 9999), src: 'file', root: fid }; DB.albums.push(album); DB.added[album.id] = Date.now() }
       else if (al.genre && album.genre !== al.genre) { album.genre = al.genre }
+      album.kind = al.kind || album.kind || 'album';
       if (al.cover) { const cu = '/api/cover?path=' + encodeURIComponent(al.cover); album.cover = cu; Covers.setRemote(album.id, cu) }
       if (!al.artist_cover && artist.src === 'file') { delete artist.cover; Covers.remote.delete(artist.id) }
       if (al.artist_cover) { const au = '/api/cover?path=' + encodeURIComponent(al.artist_cover); artist.cover = au; Covers.setRemote(artist.id, au) }
@@ -116,6 +118,9 @@ export const Files = {
           bitrate: t.bitrate || 0, srate: t.srate || 0,
           src: 'file', mode: 'server', fid: fid2, root: fid, path: t.path, rel: t.path };
         DB.tracks.push(tr); if (!tr.dur) queueDur(tr);
+        const sig = [tr.title, tr.no || 0, tr.fmt || ''].join('|');
+        const or = DB._orphan && DB._orphan[sig];
+        if (or) { if (or.r) DB.ratings[tr.id] = or.r; if (or.p) DB.plays[tr.id] = or.p; if (or.f) DB.favs[tr.id] = 1; if (or.v) tr.video = or.v; delete DB._orphan[sig]; }
       }
     }
   },
@@ -176,7 +181,18 @@ export const Files = {
     if (kind === 'games') (data.games || []).forEach(g => set.add(g.exe));
     const gone = x => x.root === fid && x.mode === 'server' && x.path && !set.has(x.path);
     if (kind === 'music') {
-      const ids = new Set(DB.tracks.filter(gone).map(t => t.id));
+      const goneTracks = DB.tracks.filter(gone);
+      const ids = new Set(goneTracks.map(t => t.id));
+      DB._orphan = DB._orphan || {};
+      for (const t of goneTracks) {
+        const sig = [t.title, t.no || 0, t.fmt || ''].join('|');
+        const rec = {};
+        if (DB.ratings[t.id]) rec.r = DB.ratings[t.id];
+        if (DB.plays[t.id]) rec.p = DB.plays[t.id];
+        if (DB.favs[t.id]) rec.f = 1;
+        if (t.video) rec.v = t.video;
+        if (rec.r || rec.p || rec.f || rec.v) DB._orphan[sig] = Object.assign(DB._orphan[sig] || {}, rec);
+      }
       DB.tracks = DB.tracks.filter(t => !ids.has(t.id));
       DB.albums = DB.albums.filter(a => a.root !== fid || DB.tracks.some(t => t.album === a.id));
       DB.artists = DB.artists.filter(ar => DB.albums.some(a => a.artist === ar.id));

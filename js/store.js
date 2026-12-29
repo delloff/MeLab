@@ -22,6 +22,7 @@ export async function initStore(){
   DB.favs = DB.favs || {}; DB.plays = DB.plays || {}; DB.added = DB.added || {}; DB.ratings = DB.ratings || {};
   DB.settings = Object.assign({ vol: .8, muted: false, roots: [], mpcPort: 13579 }, DB.settings);
   normalizeLibrary();
+  adoptOrphans();
   if (!DB.settings.mirrorCleaned) { try { localStorage.removeItem('melab.db.v1') } catch {}; DB.settings.mirrorCleaned = true }
   dbReady = true;
   save();
@@ -327,7 +328,8 @@ export function pruneMissingPaths(missing){
   if (!missing || !missing.length) return false;
   const set = new Set(missing);
   const gone = x => x.path && set.has(x.path);
-  const tids = new Set(DB.tracks.filter(gone).map(t => t.id));
+  const goneTracks = DB.tracks.filter(gone);
+  const tids = new Set(goneTracks.map(t => t.id));
   if (!tids.size && !DB.movies.some(gone) && !DB.photos.some(gone) && !DB.games.some(gone)) return false;
   DB.tracks = DB.tracks.filter(t => !tids.has(t.id));
   DB.movies = DB.movies.filter(m => !gone(m));
@@ -337,8 +339,38 @@ export function pruneMissingPaths(missing){
   DB.artists = DB.artists.filter(ar => DB.albums.some(a => a.artist === ar.id));
   DB.photoAlbums = DB.photoAlbums.filter(pa => DB.photos.some(p => p.album === pa.id));
   DB.playlists.forEach(p => { if (p.trackIds) p.trackIds = p.trackIds.filter(id => !tids.has(id)); });
-  for (const id of tids) delete DB.ratings[id];
+  DB._orphan = DB._orphan || {};
+  for (const t of goneTracks) {
+    const sig = [t.title, t.no || 0, t.fmt || ''].join('|');
+    const rec = {};
+    if (DB.ratings[t.id]) rec.r = DB.ratings[t.id];
+    if (DB.plays[t.id]) rec.p = DB.plays[t.id];
+    if (DB.favs[t.id]) rec.f = 1;
+    if (t.video) rec.v = t.video;
+    if (rec.r || rec.p || rec.f || rec.v) DB._orphan[sig] = Object.assign(DB._orphan[sig] || {}, rec);
+    delete DB.ratings[t.id];
+  }
   save(); return true;
+}
+export function adoptOrphans(){
+  const or = DB._orphan; if (!or) return false;
+  const keys = Object.keys(or); if (!keys.length) return false;
+  let n = 0;
+  for (const sig of keys) {
+    const rec = or[sig];
+    const parts = sig.split('|');
+    const c = DB.tracks.filter(t => t.title === parts[0] && String(t.no || 0) === String(parts[1] || '0') && (t.fmt || '') === (parts[2] || '') && !DB.ratings[t.id]);
+    if (c.length === 1) {
+      const t = c[0];
+      if (rec.r) DB.ratings[t.id] = rec.r;
+      if (rec.p) DB.plays[t.id] = rec.p;
+      if (rec.f) DB.favs[t.id] = 1;
+      if (rec.v) t.video = rec.v;
+      delete or[sig]; n++;
+    }
+  }
+  if (n) save();
+  return n > 0;
 }
 export function removeDemo(){
   const demo = new Set();
