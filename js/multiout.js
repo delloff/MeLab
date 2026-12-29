@@ -9,6 +9,8 @@ const OUTS = [
 const LS_ACTIVE = 'melab.outs.active';
 const LS_SINK   = 'melab.outs.sinks';
 const LS_LABELS = 'melab.outs.labels';
+const LS_LOCK   = 'melab.outs.locked';
+let locked = localStorage.getItem(LS_LOCK) !== '0';
 
 const readArr = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) && v.length === 3 ? v : d; } catch { return d; } };
 let activeIndex = (() => { const v = parseInt(localStorage.getItem(LS_ACTIVE), 10); return v >= 0 && v <= 2 ? v : 0; })();
@@ -95,6 +97,13 @@ const css = `
 .out-btn.on{color:#fff;border-color:transparent;background:linear-gradient(135deg,var(--violet),var(--magenta));box-shadow:0 4px 16px rgba(139,92,246,.45)}
 .out-btn.on svg{color:#fff}
 .outs-panel .field{margin-bottom:10px}
+.outs-lockrow{display:flex;justify-content:flex-end;margin-top:14px}
+.outs-lock{display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:none;background:none;color:var(--muted);cursor:pointer;transition:color .18s}
+.outs-lock svg{width:20px;height:20px}
+.outs-lock:hover{color:var(--text)}
+.outs-lock.pop svg{animation:lockpop .3s ease}
+@keyframes lockpop{0%{transform:scale(.75) rotate(-6deg)}60%{transform:scale(1.15) rotate(3deg)}100%{transform:scale(1) rotate(0)}}
+.outs-panel select:disabled{opacity:.55;cursor:not-allowed}
 `;
 const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
@@ -123,6 +132,21 @@ function mountButtons(){
 function paintButtons(){
   document.querySelectorAll('.out-btn').forEach(b => b.classList.toggle('on', +b.dataset.out === activeIndex));
 }
+const LOCK_ICONS = {
+  on: '<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/><circle cx="12" cy="16" r="1.4"/></svg>',
+  off: '<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 7.7-1.5"/><circle cx="12" cy="16" r="1.4"/></svg>',
+};
+function applyLock(){
+  const panel = document.querySelector('.outs-panel');
+  if (!panel) return;
+  panel.querySelectorAll('select[data-sink]').forEach(s => { s.disabled = locked; });
+  const b = panel.querySelector('.outs-lock');
+  if (b) {
+    b.innerHTML = locked ? LOCK_ICONS.on : LOCK_ICONS.off;
+    b.title = locked ? 'Разблокировать выбор устройств' : 'Заблокировать выбор устройств';
+    b.setAttribute('aria-pressed', locked ? 'true' : 'false');
+  }
+}
 function mountSettings(){
   if (!location.hash.startsWith('#/settings')) return;
   const grid = document.querySelector('.settings-grid');
@@ -132,16 +156,26 @@ function mountSettings(){
     <div class="p-sub">Кнопки в сайдбаре работают как переключатель: активен один выход. Выбранное устройство становится дефолтным в Windows (YouTube и колесико громкости следуют за ним).</div>
     <button class="btn sm" id="outs-refresh">Обновить список аудиоустройств</button>
     <div style="height:12px"></div>
-    ${OUTS.map((o, i) => `<div class="field"><label>${o.label} — выход ${i + 1}</label><select data-sink="${i}"></select></div>`).join('')}`;
+    ${OUTS.map((o, i) => `<div class="field"><label>${o.label} — выход ${i + 1}</label><select data-sink="${i}"></select></div>`).join('')}
+    <div class="outs-lockrow"><button class="outs-lock" type="button" aria-label="Замок выбора устройств"></button></div>`;
   grid.prepend(panel);
   panel.querySelector('#outs-refresh').onclick = async () => { await refreshDevices(); };
   panel.querySelectorAll('select[data-sink]').forEach(sel => {
     sel.onchange = () => {
+      if (locked) return;
       const dev = devices.find(d => d.deviceId === sel.value);
       setSink(+sel.dataset.sink, sel.value, dev ? dev.label : '');
     };
   });
+  panel.querySelector('.outs-lock').onclick = e => {
+    locked = !locked;
+    localStorage.setItem(LS_LOCK, locked ? '1' : '0');
+    applyLock();
+    const b = e.currentTarget;
+    b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+  };
   fillSelects();
+  applyLock();
 }
 function fillSelects(){
   document.querySelectorAll('select[data-sink]').forEach(sel => {
