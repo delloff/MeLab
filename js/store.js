@@ -28,6 +28,7 @@ export async function initStore(){
 }
 export function resetLibrary(){ DB = buildSeed(); save(); }
 export const uid = p => p + Math.random().toString(36).slice(2, 9);
+export const sortName = s => String(s || '').replace(/^the\s+/i, '').trim();
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}` };
@@ -282,7 +283,7 @@ export function plTracks(p){
     if (p.mixSeed) return rndHash(a.id + ':' + p.mixSeed) - rndHash(b.id + ':' + p.mixSeed);
     const aa = albumOf(a), bb = albumOf(b);
     const an = artistOf(aa)?.name || '', bn = artistOf(bb)?.name || '';
-    return an.localeCompare(bn, 'ru') || (aa?.year || 0) - (bb?.year || 0) || (a.no || 0) - (b.no || 0);
+    return sortName(an).localeCompare(sortName(bn), 'ru') || (aa?.year || 0) - (bb?.year || 0) || (a.no || 0) - (b.no || 0);
   });
   return list;
 }

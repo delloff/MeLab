@@ -1,5 +1,5 @@
 // MeLab — страницы библиотеки.
-import { DB, byId, artistOf, albumOf, esc, fmt, hrs, rating, hasTag, albumHasTag, tagCount, plTracks, plName, tagsForKind } from '../store.js';
+import { DB, byId, artistOf, albumOf, esc, fmt, hrs, rating, hasTag, albumHasTag, tagCount, plTracks, plName, tagsForKind, sortName } from '../store.js';
 import { Covers } from '../covers.js';
 import { Files } from '../files.js';
 import { I, empty, coverDrop, $ } from './helpers.js';
@@ -53,7 +53,7 @@ export const pages = {
     const genres = [...new Set(DB.artists.map(a => a.genre).filter(Boolean))];
     let list = DB.artists.filter(a => (!q || a.name.toLowerCase().includes(q)) && (!genre || a.genre === genre) &&
       (!tag || hasTag(a.id, tag) || DB.albums.some(al => al.artist === a.id && hasTag(al.id, tag))));
-    list.sort((a, b) => sort === 'albums' ? DB.albums.filter(x => x.artist === b.id).length - DB.albums.filter(x => x.artist === a.id).length : a.name.localeCompare(b.name, 'ru'));
+    list.sort((a, b) => sort === 'albums' ? DB.albums.filter(x => x.artist === b.id).length - DB.albums.filter(x => x.artist === a.id).length : sortName(a.name).localeCompare(sortName(b.name), 'ru'));
     const allAlbums = DB.albums.filter(a => (!q || a.title.toLowerCase().includes(q) || artistOf(a)?.name.toLowerCase().includes(q)) && (!genre || a.genre === genre) && (!tag || albumHasTag(a, tag)));
     return `<div class="page-head"><div><div class="page-title">Музыка</div>
       <div class="page-sub">${DB.artists.length} исполнителей · ${DB.albums.length} альбомов · ${DB.tracks.length} треков · mp3 / flac</div></div>

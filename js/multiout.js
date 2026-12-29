@@ -99,14 +99,22 @@ function mountBit(host){
   el.className = 'sb-bitperfect';
   el.innerHTML = '<div class="bp-l"><div class="bp-t">' + BIT_ICON + '<span>Bit-Perfect</span></div><div class="bp-s"></div></div><div class="bp-sw"><i></i></div>';
   el.onclick = () => setBit(!bitOn);
+  if (!outs.querySelector('.sb-bp-sep')) { const sep = document.createElement('div'); sep.className = 'sb-bp-sep'; outs.appendChild(sep); }
+  let s = el.querySelector('.bp-s');
+  if (!s) { s = document.createElement('div'); s.className = 'bp-s'; (el.querySelector('.bp-l') || el).appendChild(s); }
+  el.classList.toggle('on', bitOn);
+  s.textContent = bitOn ? 'WASAPI Exclusive готов' : 'Микшер Windows (Shared)';
   outs.appendChild(el);
+  if (!outs.querySelector('.sb-bp-sep-bottom')) { const sep2 = document.createElement('div'); sep2.className = 'sb-bp-sep sb-bp-sep-bottom'; outs.appendChild(sep2); }
   paintBit();
 }
 function paintBit(st){
   const el = document.querySelector('.sb-bitperfect');
   if (!el) return;
   el.classList.toggle('on', bitOn);
-  const s = el.querySelector('.bp-s');
+  el.classList.toggle('playing', bitOn && !!(st && st.playing));
+  let s = el.querySelector('.bp-s');
+  if (!s) { s = document.createElement('div'); s.className = 'bp-s'; (el.querySelector('.bp-l') || el).appendChild(s); }
   if (!bitOn) { s.textContent = 'Микшер Windows (Shared)'; s.classList.remove('live'); return; }
   if (st && st.playing && st.sample_rate) { s.textContent = 'WASAPI · ' + fmtRate(st.sample_rate) + ' / ' + (st.bit_depth || 16) + '-bit'; s.classList.add('live'); }
   else { s.textContent = 'WASAPI Exclusive готов'; s.classList.remove('live'); }
@@ -130,7 +138,7 @@ window.MeLabBit = { get on(){ return bitOn; }, set: setBit };
 // ---------- UI ----------
 const css = `
 .sb-outs{margin-top:0;padding-top:0;border-top:none}
-.sb-outs + .side-stat{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#side-stat{margin-top:0;padding-top:0;border-top:none}
 .sb-outs-title{font-size:10px;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;font-weight:700;text-transform:uppercase}
 .sb-list{display:flex;flex-direction:column;gap:6px}
 .out-btn{display:flex;align-items:center;gap:9px;width:100%;padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--line2);color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.3px;cursor:pointer;transition:.15s;text-align:left}
@@ -146,12 +154,17 @@ const css = `
 .outs-lock.pop svg{animation:lockpop .3s ease}
 @keyframes lockpop{0%{transform:scale(.75) rotate(-6deg)}60%{transform:scale(1.15) rotate(3deg)}100%{transform:scale(1) rotate(0)}}
 .outs-panel select:disabled{opacity:.55;cursor:not-allowed}
-.sb-bitperfect{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);cursor:pointer;transition:border-color .2s ease,background .2s ease;user-select:none}
+.sb-bp-sep{height:1px;background:var(--line);margin:14px 0}
+.sb-bitperfect{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);cursor:pointer;transition:border-color .2s ease,background .2s ease,box-shadow .2s ease;user-select:none}
 .sb-bitperfect:hover{background:rgba(255,255,255,.05)}
-.sb-bitperfect.on{border-color:rgba(168,85,247,.45)}
+.sb-bitperfect.on{border-color:rgba(168,85,247,.9);background:rgba(168,85,247,.07);box-shadow:0 0 0 1px rgba(168,85,247,.3),0 0 14px rgba(168,85,247,.3)}
+.sb-bitperfect.on:hover{background:rgba(168,85,247,.1)}
 .bp-l{min-width:0}
 .bp-t{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text)}
 .bp-t svg{width:14px;height:14px;color:var(--violet2);flex:none}
+.sb-bitperfect.on .bp-t svg path{stroke-dasharray:52;animation:bpDraw 2.4s ease-in-out infinite}
+@keyframes bpDraw{0%{stroke-dashoffset:52}40%{stroke-dashoffset:0}60%{stroke-dashoffset:0}100%{stroke-dashoffset:-52}}
+@media (prefers-reduced-motion:reduce){.sb-bitperfect.on .bp-t svg path{animation:none;stroke-dashoffset:0}}
 .bp-s{margin-top:2px;font-size:10px;color:rgba(255,255,255,.5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bp-s.live{color:#c4b5fd}
 .bp-sw{flex:none;width:34px;height:18px;border-radius:999px;background:rgba(255,255,255,.14);position:relative;transition:background .2s ease,box-shadow .2s ease}
