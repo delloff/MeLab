@@ -122,7 +122,7 @@ let _bitT = null;
 async function bitPoll(){
   clearTimeout(_bitT);
   if (!bitOn) return;
-  try { const r = await fetch('/api/direct/status'); if (r.ok) paintBit(await r.json()); } catch {}
+  if (!Player._bitBusy) { try { const r = await fetch('/api/direct/status'); if (r.ok) paintBit(await r.json()); } catch {} }
   _bitT = setTimeout(bitPoll, 1000);
 }
 window.MeLabBit = { get on(){ return bitOn; }, set: setBit };
