@@ -1,47 +1,12 @@
-# MeLab — локальный сервер: сканирует папки по пути, читает теги, стримит файлы.
+# MeLab — локальный сервер: инициализация, лог, roots/library, HTTP-маршруты.
 import http.server, socketserver, json, os, re, threading, webbrowser, sys, mimetypes, subprocess
 import tagwrite, time, ctypes, wasapi
+import tags, scanner, win_sys
+from tags import audio_info, flac_tags, extract_cover
+from scanner import ext, IMG, find_pic, scan_music, scan_movies, scan_photos, scan_games
+from win_sys import set_default_audio, get_all_processes, game_tree_alive, shell_open, find_player
 from ctypes import wintypes
 from urllib.parse import urlparse, parse_qs, unquote, quote
-
-# Windows API для отслеживания процессов
-kernel32 = ctypes.windll.kernel32
-TH32CS_SNAPPROCESS = 0x2
-
-class PROCESSENTRY32W(ctypes.Structure):
-    _fields_ = [
-        ("dwSize", wintypes.DWORD),
-        ("cntUsage", wintypes.DWORD),
-        ("th32ProcessID", wintypes.DWORD),
-        ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
-        ("th32ModuleID", wintypes.DWORD),
-        ("cntThreads", wintypes.DWORD),
-        ("th32ParentProcessID", wintypes.DWORD),
-        ("pcPriClassBase", ctypes.c_long),
-        ("dwFlags", wintypes.DWORD),
-        ("szExeFile", ctypes.c_wchar * 260)
-    ]
-
-def get_all_processes():
-    """Возвращает list of (pid, ppid, name)"""
-    kernel32.CreateToolhelp32Snapshot.restype=wintypes.HANDLE
-    kernel32.CreateToolhelp32Snapshot.argtypes=[wintypes.DWORD,wintypes.DWORD]
-    kernel32.Process32FirstW.argtypes=[wintypes.HANDLE,ctypes.POINTER(PROCESSENTRY32W)]
-    kernel32.Process32NextW.argtypes=[wintypes.HANDLE,ctypes.POINTER(PROCESSENTRY32W)]
-    kernel32.CloseHandle.argtypes=[wintypes.HANDLE]
-    snapshot=kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0)
-    if not snapshot or snapshot==wintypes.HANDLE(-1).value:
-        return []
-    pe=PROCESSENTRY32W()
-    pe.dwSize=ctypes.sizeof(PROCESSENTRY32W)
-    result=[]
-    if kernel32.Process32FirstW(snapshot,ctypes.byref(pe)):
-        while True:
-            result.append((pe.th32ProcessID,pe.th32ParentProcessID,pe.szExeFile))
-            if not kernel32.Process32NextW(snapshot,ctypes.byref(pe)):
-                break
-    kernel32.CloseHandle(snapshot)
-    return result
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 ROOTS_FILE = 'roots.json'
@@ -96,440 +61,10 @@ def save_roots(r):
 def norm(p): return os.path.normcase(os.path.abspath(p))
 def allowed(p):
     p = norm(p)
-    tc = norm(os.path.join(os.getcwd(), 'transcode'))
-    if p == tc or p.startswith(tc + os.sep): return True
     for r in load_roots():
         rp = norm(r['path'])
         if p == rp or p.startswith(rp + os.sep): return True
     return False
-
-MPC_PATHS=[
-    r'C:\Program Files (x86)\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe',
-    r'C:\Program Files\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe',
-    r'C:\Program Files (x86)\K-Lite Codec Pack\MPC-HC\mpc-hc.exe',
-    r'C:\Program Files\MPC-HC\mpc-hc64.exe',
-    r'C:\Program Files (x86)\MPC-HC\mpc-hc.exe',
-]
-def find_player():
-    for p in MPC_PATHS:
-        if os.path.isfile(p): return p
-    return ''
-
-def shell_open(p, cwd=None):
-    import ctypes
-    r=ctypes.windll.shell32.ShellExecuteW(None,'open',p,None,cwd,1)
-    if r<=32: raise OSError('ShellExecute code %s'%r)
-
-# --- переключение устройства воспроизведения по умолчанию в Windows (IPolicyConfig) ---
-import ctypes as _ct
-class _GUID(_ct.Structure):
-    _fields_=[('Data1',_ct.c_ulong),('Data2',_ct.c_ushort),('Data3',_ct.c_ushort),('Data4',_ct.c_ubyte*8)]
-def _guid(s):
-    b=bytes.fromhex(s.replace('-','')); g=_GUID()
-    g.Data1=int.from_bytes(b[0:4],'big'); g.Data2=int.from_bytes(b[4:6],'big'); g.Data3=int.from_bytes(b[6:8],'big')
-    g.Data4=(_ct.c_ubyte*8)(*b[8:16]); return g
-class _PROPVARIANT(_ct.Structure):
-    _fields_=[('vt',_ct.c_ushort),('r1',_ct.c_ushort),('r2',_ct.c_ushort),('r3',_ct.c_ushort),('p',_ct.c_void_p)]
-class _PROPERTYKEY(_ct.Structure):
-    _fields_=[('fmtid',_GUID),('pid',_ct.c_ulong)]
-def _call(ptr, idx, restype, argtypes, *a):
-    vt=_ct.cast(ptr,_ct.POINTER(_ct.c_void_p))[0]
-    fp=_ct.cast(vt,_ct.POINTER(_ct.c_void_p))[idx]
-    return _ct.WINFUNCTYPE(restype,_ct.c_void_p,*argtypes)(fp)(ptr,*a)
-def _norm_audio_name(s):
-    s=(s or '').lower()
-    s=re.sub(r'^(по умолчанию|default)\s*[-–—:]\s*','',s)
-    s=re.sub(r'\(\s*[0-9a-f]{4}\s*:\s*[0-9a-f]{4}\s*\)\s*$','',s)
-    return re.sub(r'\s+',' ',s).strip()
-def set_default_audio(name):
-    if os.name!='nt': return False,'only windows'
-    want=_norm_audio_name(name)
-    if not want: return False,'empty name'
-    ole=_ct.windll.ole32
-    ole.CoInitializeEx(None,0x0)
-    try:
-        clsid=_guid('BCDE0395-E52F-467C-8E3D-C4579291692E'); iid=_guid('A95664D2-9614-4F35-A746-DE8DB63617E6')
-        enum=_ct.c_void_p()
-        if ole.CoCreateInstance(_ct.byref(clsid),None,0x17,_ct.byref(iid),_ct.byref(enum))!=0 or not enum:
-            return False,'CoCreateInstance enumerator failed'
-        col=_ct.c_void_p()
-        if _call(enum,3,_ct.c_long,[_ct.c_int,_ct.c_ulong,_ct.POINTER(_ct.c_void_p)],0,0x1,_ct.byref(col))!=0 or not col:
-            return False,'EnumAudioEndpoints failed'
-        cnt=_ct.c_ulong(); _call(col,3,_ct.c_long,[_ct.POINTER(_ct.c_ulong)],_ct.byref(cnt))
-        key=_PROPERTYKEY(); key.fmtid=_guid('A45C254E-DF1C-4EFD-8020-67D146A850E0'); key.pid=14
-        best=None; best_name=''
-        for i in range(cnt.value):
-            dev=_ct.c_void_p()
-            if _call(col,4,_ct.c_long,[_ct.c_ulong,_ct.POINTER(_ct.c_void_p)],i,_ct.byref(dev))!=0 or not dev: continue
-            idp=_ct.c_void_p(); devid=''
-            if _call(dev,5,_ct.c_long,[_ct.POINTER(_ct.c_void_p)],_ct.byref(idp))==0 and idp:
-                devid=_ct.wstring_at(idp); ole.CoTaskMemFree(idp)
-            st=_ct.c_void_p(); dname=''
-            if _call(dev,4,_ct.c_long,[_ct.c_ulong,_ct.POINTER(_ct.c_void_p)],0,_ct.byref(st))==0 and st:
-                pv=_PROPVARIANT()
-                if _call(st,5,_ct.c_long,[_ct.POINTER(_PROPERTYKEY),_ct.POINTER(_PROPVARIANT)],_ct.byref(key),_ct.byref(pv))==0 and pv.vt==31 and pv.p:
-                    dname=_ct.wstring_at(pv.p)
-                ole.PropVariantClear(_ct.byref(pv)); _call(st,2,_ct.c_ulong,[])
-            _call(dev,2,_ct.c_ulong,[])
-            d=_norm_audio_name(dname)
-            if not d or not devid: continue
-            if d==want: best=devid; best_name=dname; break
-            if best is None and (want in d or d in want): best=devid; best_name=dname
-        _call(col,2,_ct.c_ulong,[]); _call(enum,2,_ct.c_ulong,[])
-        if not best: return False,'device not found: '+name
-        pclsid=_guid('870AF99C-171D-4F9E-AF0D-E63DF40C2BC9'); piid=_guid('F8679F50-850A-41CF-9C72-430F290290C8')
-        pc=_ct.c_void_p()
-        if ole.CoCreateInstance(_ct.byref(pclsid),None,0x17,_ct.byref(piid),_ct.byref(pc))!=0 or not pc:
-            return False,'IPolicyConfig unavailable'
-        okall=True
-        for role in (0,1,2):  # eConsole, eMultimedia, eCommunications
-            if _call(pc,13,_ct.c_long,[_ct.c_wchar_p,_ct.c_int],best,role)!=0: okall=False
-        _call(pc,2,_ct.c_ulong,[])
-        return okall, ('default -> '+best_name) if okall else 'SetDefaultEndpoint failed'
-    except Exception as e:
-        return False, str(e)
-    finally:
-        try: ole.CoUninitialize()
-        except Exception: pass
-
-def sync(b): return (b[0]<<21)|(b[1]<<14)|(b[2]<<7)|b[3]
-def dec(b, enc):
-    try:
-        if enc==0: return b.decode('latin1')
-        if enc==1: return b.decode('utf-16')
-        if enc==2: return b.decode('utf-16be')
-        return b.decode('utf-8')
-    except Exception: return ''
-
-def mp3_tags(path):
-    out={}
-    try:
-        with open(path,'rb') as f:
-            head=f.read(10)
-            if head[:3]!=b'ID3': return out
-            ver=head[3]; size=sync(head[6:10]); buf=f.read(size)
-        o=0
-        while o+10<len(buf):
-            fid=buf[o:o+4]
-            if not re.match(rb'[A-Z0-9]{4}',fid): break
-            fs=sync(buf[o+4:o+8]) if ver==4 else int.from_bytes(buf[o+4:o+8],'big')
-            if fs<=0 or o+10+fs>len(buf): break
-            body=buf[o+10:o+10+fs]; fid=fid.decode('latin1')
-            if fid in ('TIT2','TPE1','TPE2','TALB','TCON','TRCK','TDRC','TYER'):
-                txt=dec(body[1:],body[0]).replace('\0','').strip()
-                if fid=='TIT2': out['title']=txt
-                if fid=='TPE1': out['artist']=txt
-                if fid=='TPE2': out['albumartist']=txt
-                if fid=='TALB': out['album']=txt
-                if fid=='TCON': out['genre']=txt
-                if fid=='TRCK': out['no']=int(re.sub(r'\D.*','',txt) or 0)
-                if fid in ('TDRC','TYER'): out['year']=int(re.sub(r'\D.*','',txt) or 0)
-            o+=10+fs
-    except Exception: pass
-    return out
-
-def flac_tags(path):
-    out={}
-    try:
-        with open(path,'rb') as f:
-            if f.read(4)!=b'fLaC': return out
-            while True:
-                hdr=f.read(4)
-                if len(hdr)<4: break
-                t=hdr[0]&0x7f; last=hdr[0]&0x80; ln=int.from_bytes(hdr[1:4],'big')
-                body=f.read(ln)
-                if t==0 and len(body)>=18:
-                    sr=(body[10]<<12)|(body[11]<<4)|(body[12]>>4)
-                    total=((body[13]&0x0f)<<32)+(body[14]<<24)+(body[15]<<16)+(body[16]<<8)+body[17]
-                    if sr: out['dur']=round(total/sr)
-                if t==4:
-                    p=4; vl=int.from_bytes(body[0:4],'little'); p=4+vl
-                    n=int.from_bytes(body[p:p+4],'little'); p+=4
-                    for _ in range(n):
-                        l=int.from_bytes(body[p:p+4],'little'); p+=4
-                        s=body[p:p+l].decode('utf-8','ignore'); p+=l
-                        if '=' not in s: continue
-                        k,v=s.split('=',1); k=k.upper()
-                        if k=='TITLE': out['title']=v
-                        if k=='ARTIST': out['artist']=v
-                        if k in ('ALBUMARTIST','ALBUM ARTIST'): out['albumartist']=v
-                        if k=='ALBUM': out['album']=v
-                        if k=='GENRE': out['genre']=v
-                        if k=='TRACKNUMBER': out['no']=int(re.sub(r'\D.*','',v) or 0)
-                        if k in ('DATE','YEAR'): out['year']=int(re.sub(r'\D.*','',v) or 0)
-                if last: break
-    except Exception: pass
-    return out
-
-def m4a_tags(path):
-    out={}
-    try:
-        from mutagen.mp4 import MP4
-        a=MP4(path)
-        out['dur']=int(a.info.length)
-        tg=a.tags or {}
-        def g(k):
-            v=tg.get(k)
-            return str(v[0]) if v else ''
-        if g('\xa9nam'): out['title']=g('\xa9nam')
-        if g('\xa9ART'): out['artist']=g('\xa9ART')
-        if g('aART'): out['albumartist']=g('aART')
-        if g('\xa9alb'): out['album']=g('\xa9alb')
-        if g('\xa9gen'): out['genre']=g('\xa9gen')
-        if tg.get('trkn'): out['no']=int(tg['trkn'][0][0])
-        y=g('\xa9day')
-        if y: out['year']=int(re.sub(r'\D.*','',y) or 0)
-    except Exception: pass
-    return out
-
-def audio_info(path):
-    out={}
-    try:
-        e=path.lower().rsplit('.',1)[-1]
-        if e=='mp3':
-            from mutagen.mp3 import MP3
-            i=MP3(path).info
-            out['bitrate']=int((i.bitrate or 0)/1000); out['srate']=int(i.sample_rate or 0)
-        elif e=='flac':
-            from mutagen.flac import FLAC
-            i=FLAC(path).info
-            br=getattr(i,'bitrate',0)
-            br=br/1000 if br else os.path.getsize(path)*8/(i.length or 1)/1000
-            out['bitrate']=int(br); out['srate']=int(i.sample_rate or 0)
-        elif e in ('m4a','mp4','aac'):
-            from mutagen.mp4 import MP4
-            i=MP4(path).info
-            out['bitrate']=int((i.bitrate or 0)/1000); out['srate']=int(i.sample_rate or 0)
-    except Exception: pass
-    return out
-
-def tags(path):
-    e=path.lower().rsplit('.',1)[-1]
-    if e=='mp3': out=mp3_tags(path)
-    elif e=='flac': out=flac_tags(path)
-    elif e in ('m4a','mp4','aac'): out=m4a_tags(path)
-    else: return {}
-    out.update(audio_info(path))
-    return out
-
-def extract_cover(path):
-    e=path.lower().rsplit('.',1)[-1]
-    try:
-        with open(path,'rb') as f:
-            if e=='mp3':
-                head=f.read(10)
-                if head[:3]!=b'ID3': return None,None
-                ver=head[3]; size=sync(head[6:10]); buf=f.read(size)
-                o=0
-                while o+10<len(buf):
-                    fid=buf[o:o+4]
-                    if not re.match(rb'[A-Z0-9]{4}',fid): break
-                    fs=sync(buf[o+4:o+8]) if ver==4 else int.from_bytes(buf[o+4:o+8],'big')
-                    body=buf[o+10:o+10+fs]
-                    if fid==b'APIC':
-                        p=1
-                        while p<len(body) and body[p]!=0: p+=1
-                        mime=body[1:p].decode('latin1') or 'image/jpeg'; p+=2
-                        enc=body[0]
-                        if enc in (1,2):
-                            while p+1<len(body) and not(body[p]==0 and body[p+1]==0): p+=2
-                            p+=2
-                        else:
-                            while p<len(body) and body[p]!=0: p+=1
-                            p+=1
-                        return mime, body[p:]
-                    o+=10+fs
-            if e=='flac':
-                if f.read(4)!=b'fLaC': return None,None
-                while True:
-                    hdr=f.read(4)
-                    if len(hdr)<4: break
-                    t=hdr[0]&0x7f; last=hdr[0]&0x80; ln=int.from_bytes(hdr[1:4],'big')
-                    body=f.read(ln)
-                    if t==6:
-                        p=4; ml=int.from_bytes(body[p:p+4],'big'); p+=4
-                        mime=body[p:p+ml].decode('latin1','ignore'); p+=ml
-                        dl=int.from_bytes(body[p:p+4],'big'); p+=4+dl; p+=16
-                        il=int.from_bytes(body[p:p+4],'big'); p+=4
-                        return mime or 'image/jpeg', body[p:p+il]
-                    if last: break
-    except Exception: pass
-    return None,None
-
-AUDIO={'mp3','flac','m4a','ogg','wav','opus'}
-VIDEO={'mp4','webm','m4v','mkv','avi','mov'}
-IMG={'jpg','jpeg','png','webp','gif','avif'}
-PICN=['cover.jpg','folder.jpg','front.jpg','album.jpg','poster.jpg','cover.png','folder.png','front.png','album.png','poster.png']
-TYPE_DIRS={'albums':'album','album':'album','singles':'single','single':'single','ep':'ep','eps':'ep','compilations':'comp','compilation':'comp','сборники':'comp'}
-def ext(n): return n.rsplit('.',1)[-1].lower()
-def strip_year(s):
-    return re.sub(r'\s*[\[(]\s*(?:19|20)\d{2}\s*[\])]\s*','',s).strip(' -–—_.')
-def folder_info(folder):
-    m=re.match(r'^(.+?)\s*-\s*(\d{4})\s*-\s*(.+?)(?:\s*\([^)]*\))?\s*$',folder)
-    if m: return {'artist':m.group(1).strip(),'year':int(m.group(2)),'album':m.group(3).strip()}
-    m=re.search(r'[\[(]\s*((?:19|20)\d{2})\s*[\])]',folder)
-    if m: return {'artist':'','year':int(m.group(1)),'album':strip_year(folder)}
-    return {'artist':'','year':0,'album':strip_year(folder)}
-def find_pic(dirpath):
-    try: names=os.listdir(dirpath)
-    except Exception: return None
-    low={n.lower():n for n in names}
-    for n in PICN:
-        if n in low: return os.path.join(dirpath,low[n])
-    kw=[n for n in names if ext(n) in IMG and re.search(r'cover|front|folder|album|art|thumb',n,re.I)]
-    if kw: return os.path.join(dirpath,kw[0])
-    imgs=[n for n in names if ext(n) in IMG]
-    if imgs:
-        best=max(imgs,key=lambda n:os.path.getsize(os.path.join(dirpath,n)))
-        return os.path.join(dirpath,best)
-    return None
-
-def scan_music(root):
-    buckets={}
-    for dirpath,dirs,files in os.walk(root):
-        dirs[:]=[d for d in dirs if not d.startswith('.')]
-        for fn in files:
-            if ext(fn) not in AUDIO: continue
-            p=os.path.join(dirpath,fn)
-            # ALAC m4a -> FLAC прямо в папке, потом удаляем исходник
-            if ext(fn) in ('m4a','mp4','aac') and FFMPEG and is_alac(p):
-                flac=os.path.splitext(p)[0]+'.flac'
-                try:
-                    if not os.path.isfile(flac):
-                        print('ALAC -> FLAC:', os.path.basename(p))
-                        r=subprocess.run([FFMPEG,'-hide_banner','-loglevel','error','-y','-i',p,'-c:a','flac',flac],
-                                         capture_output=True,timeout=120)
-                        if r.returncode!=0:
-                            print('  ошибка конвертации, пропускаю:', r.stderr.decode('utf-8','ignore')[:200])
-                            continue
-                    if os.path.isfile(flac) and os.path.getsize(flac)>0:
-                        os.remove(p)
-                        print('  удалил m4a:', os.path.basename(p))
-                        p=flac
-                    else:
-                        continue
-                except Exception as e:
-                    print('  сбой конвертации:', e)
-                    continue
-            elif ext(fn) in ('m4a','mp4','aac') and not FFMPEG:
-                print('ALAC пропущен (нет ffmpeg):', fn)
-                continue
-            t=tags(p)
-            base=re.sub(r'[\\/]\s*(?:cd|disc|disk|диск)\s*\d+$','',dirpath,flags=re.I)
-            base=re.sub(r'[\\/]\s*\d+$','',base)
-            rel=os.path.relpath(dirpath,root).split(os.sep)
-            kind='album'
-            if len(rel)>=2 and rel[1].lower() in TYPE_DIRS:
-                kind=TYPE_DIRS[rel[1].lower()]
-                if len(rel)>=3: base=os.path.join(root,rel[0],rel[1],rel[2])
-            elif len(rel)>=3:
-                base=os.path.join(root,rel[0],rel[1])
-            fi=folder_info(os.path.basename(base)) if os.path.normpath(base)!=os.path.normpath(root) else {'artist':'','year':0,'album':''}
-            key=base
-            b=buckets.setdefault(key,{'fi':fi,'dir':dirpath,'abase':base,'kind':kind,'entries':[],'years':[]})
-            y=t.get('year') or 0
-            if y: b['years'].append(y)
-            b['entries'].append((p,t))
-    def parent_pic(base):
-        d=os.path.dirname(base)
-        if os.path.basename(d).lower() in TYPE_DIRS: d=os.path.dirname(d)
-        return find_pic(d) or find_pic(base)
-    albums=[]
-    for b in buckets.values():
-        year=b['fi'].get('year') or 0
-        if not year and b['years']: year=b['years'][0]
-        adir=os.path.dirname(b['abase'])
-        if os.path.basename(adir).lower() in TYPE_DIRS: adir=os.path.dirname(adir)
-        aa=os.path.basename(adir) or ''
-        if not aa:
-            counts={}
-            for p,t in b['entries']:
-                if t.get('albumartist') and not aa: aa=t['albumartist']
-                a=t.get('artist') or ''
-                if a: counts[a]=counts.get(a,0)+1
-            if not aa:
-                best=''; bn=-1
-                for a,n in counts.items():
-                    if n>bn or (n==bn and len(a)<len(best)): best=a; bn=n
-                aa=best
-                if '&' in aa:
-                    sh=[a for a in counts if len(a)<len(aa) and aa.startswith(a)]
-                    if sh: aa=sh[0]
-        aa=aa or 'Неизвестный артист'
-        title=b['fi'].get('album') or 'Без альбома'
-        apic=parent_pic(b['abase'])
-        pic=find_pic(b['dir']) or find_pic(b['abase'])
-        cover=pic if pic else (b['entries'][0][0] if b['entries'] else None)
-        tracks=[]
-        def sec_key(e):
-            rel=os.path.relpath(os.path.dirname(e[0]),b['abase'])
-            part='' if rel=='.' else rel.split(os.sep)[0]
-            m=re.match(r'^(?:cd|disc|disk|диск)\s*(\d+)$',part,re.I) or re.match(r'^(\d+)$',part)
-            if m: o=int(m.group(1))
-            elif re.search(r'bonus|бонус',part,re.I): o=900
-            elif re.match(r'^(album|main|основн)',part,re.I): o=0
-            else: o=1
-            return (o,e[1].get('no',0))
-        for p,t in sorted(b['entries'],key=sec_key):
-            tracks.append({'title':t.get('title') or re.sub(r'^\d+[\s._-]+','',os.path.splitext(os.path.basename(p))[0]),
-                'no':t.get('no',0),'dur':t.get('dur',0),'fmt':ext(p),'path':p,
-                'genre':t.get('genre',''),'year':t.get('year') or year,
-                'bitrate':t.get('bitrate',0),'srate':t.get('srate',0)})
-        albums.append({'artist':aa,'title':title,'year':year,'kind':b.get('kind','album'),
-            'genre':b['entries'][0][1].get('genre','') if b['entries'] else '',
-            'cover':cover,'artist_cover':apic,'tracks':tracks})
-    return {'albums':albums}
-
-def scan_movies(root):
-    out=[]
-    for dirpath,dirs,files in os.walk(root):
-        dirs[:]=[d for d in dirs if not d.startswith('.')]
-        for fn in files:
-            if ext(fn) not in VIDEO: continue
-            p=os.path.join(dirpath,fn); base=os.path.splitext(fn)[0]
-            sub=None
-            for s in files:
-                if ext(s) in ('srt','vtt') and os.path.splitext(s)[0].startswith(base[:12]):
-                    sub=os.path.join(dirpath,s); break
-            out.append({'title':re.sub(r'[._]',' ',base),'path':p,'poster':find_pic(dirpath),
-                'sub':sub,'playable':ext(fn) in ('mp4','webm','m4v')})
-    return {'movies':out}
-
-def scan_photos(root):
-    al={}
-    for dirpath,dirs,files in os.walk(root):
-        dirs[:]=[d for d in dirs if not d.startswith('.')]
-        for fn in files:
-            if ext(fn) not in IMG: continue
-            p=os.path.join(dirpath,fn)
-            name=os.path.basename(dirpath) if os.path.normcase(dirpath)!=os.path.normcase(root) else os.path.basename(root)
-            al.setdefault(name,[]).append({'name':fn,'path':p})
-    return {'photoAlbums':[{'name':k,'photos':v} for k,v in al.items()]}
-
-def scan_games(root):
-    LAUNCH={'exe':4,'lnk':3,'bat':2,'cmd':2,'url':1}
-    SKIP_DIR=re.compile(r'^(_?commonredist|_?redist|redistributables?|directx|vcredist|dotnetfx?|easyanticheat|battleye|support)$',re.I)
-    SKIP_FILE=re.compile(r'^(unins|uninstall|setup|install|vcredist|vc_redist|dxsetup|dxwebsetup|dotnet|oalinst|physx|ue\dprereq|unitycrashhandler|crashpad|crashreport|notification_helper|beservice)',re.I)
-    out=[]
-    for entry in os.scandir(root):
-        if not entry.is_dir(): continue
-        best=None; bs=-1
-        for dirpath,dirs,files in os.walk(entry.path):
-            rel=os.path.relpath(dirpath,entry.path)
-            depth=0 if rel=='.' else rel.count(os.sep)+1
-            if depth>=5: dirs[:]=[]; continue
-            dirs[:]=[d for d in dirs if not SKIP_DIR.match(d) and not d.startswith('.')]
-            for name in files:
-                e=ext(name)
-                if e not in LAUNCH or SKIP_FILE.match(name): continue
-                p=os.path.join(dirpath,name)
-                try: size=os.path.getsize(p)
-                except OSError: continue
-                sc=size+LAUNCH[e]*1e9-depth*2e9+(1e12 if entry.name.lower()[:5] in name.lower() else 0)
-                if sc>bs: bs=sc; best=p
-        if best:
-            out.append({'title':entry.name,'exe':best,'cover':find_pic(entry.path)})
-    return {'games':out}
 
 # --- ffmpeg + конвертация ALAC в FLAC для проигрывания в браузере ---
 FFMPEG=''
@@ -539,44 +74,9 @@ if not FFMPEG:
     import shutil
     FFMPEG=shutil.which('ffmpeg') or ''
 wasapi.FFMPEG = FFMPEG
+scanner.FFMPEG = FFMPEG
 
 _fix_lock=threading.Lock()
-_game_root_pids={}
-_alac_memo={}
-def is_alac(path):
-    k=(path,os.path.getmtime(path))
-    if k in _alac_memo: return _alac_memo[k]
-    found=False
-    try:
-        with open(path,'rb') as f:
-            while True:
-                b=f.read(1<<20)
-                if not b: break
-                if b'alac' in b: found=True; break
-    except Exception: pass
-    _alac_memo[k]=found
-    return found
-
-def game_tree_alive():
-    global _game_root_pids
-    if not _game_root_pids: return False
-    procs=get_all_processes()
-    live={pid:name.lower() for pid,ppid,name in procs}
-    roots={pid for pid,nm in _game_root_pids.items() if live.get(pid)==nm}
-    if not roots:
-        _game_root_pids={}
-        return False
-    children={}
-    for pid,ppid,name in procs:
-        children.setdefault(ppid,[]).append(pid)
-    stack=list(roots); seen=set(roots)
-    while stack:
-        pid=stack.pop()
-        for ch in children.get(pid,[]):
-            if ch in seen: continue
-            seen.add(ch); _game_root_pids[ch]=live[ch]; stack.append(ch)
-    _game_root_pids={pid:nm for pid,nm in _game_root_pids.items() if live.get(pid)==nm}
-    return True
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map={**http.server.SimpleHTTPRequestHandler.extensions_map,
@@ -589,7 +89,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_response(code); self.send_header('Content-Type','application/json; charset=utf-8')
         self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
-        global _game_root_pids
         u=urlparse(self.path); q=parse_qs(u.query)
         if u.path.startswith('/api/direct/'):
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
@@ -618,7 +117,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             threading.Timer(0.4,lambda:os._exit(42)).start()
             return
         if u.path=='/api/session-stop':
-            _game_root_pids.clear()
+            win_sys._game_root_pids.clear()
             return self._json({'ok':True})
         if u.path=='/api/stop':
             if game_tree_alive(): return self._json({'error':'game running'},409)
@@ -694,7 +193,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                         if pid in tree: continue
                         tree.add(pid)
                         stack.extend(children.get(pid,[]))
-                    _game_root_pids={pid:names.get(pid,'') for pid in tree}
+                    win_sys._game_root_pids={pid:names.get(pid,'') for pid in tree}
                     return self._json({'ok':True,'player':'game','pids':sorted(tree)[:10]})
                 except Exception as ex:
                     return self._json({'error':str(ex)},500)

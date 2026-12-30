@@ -321,6 +321,15 @@ def set_device(name):
             _st['device'] = name or ''
         return {'ok': True, 'device': _st['device']}
 
+def set_device(name):
+    with _lock:
+        _st['device'] = name or ''
+        playing = _st['playing']; path = _st['path']; pos = _st['position']
+    # play() вне _lock: его _join() ждёт рабочий поток, которому нужен _lock
+    if playing and path:
+        return play(path, pos, name)
+    return {'ok': True, 'device': name or ''}
+
 def status():
     with _lock:
         return dict(_st)
