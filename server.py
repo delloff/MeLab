@@ -603,6 +603,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if op=='resume': return self._json(wasapi.resume())
                 if op=='seek': return self._json(wasapi.seek(float(body.get('position') or 0)))
                 if op=='stop': return self._json(wasapi.stop())
+                if op=='device': return self._json(wasapi.set_device(body.get('name') or ''))
             except Exception as e:
                 return self._json({'error':str(e)},500)
             return self._json({'error':'bad direct op'},400)

@@ -326,7 +326,14 @@ export const Player = {
   },
 
   async resume(){
-    if (this._bitOn() && this.current?.src === 'file') { const j = await this._bitCmd('resume'); if (j) { this._dStamp = performance.now(); this._dPlaying = true; this.playing = true; } Bus.emit('track'); return; }
+    if (this._bitOn() && this.current?.src === 'file') {
+      let st = null;
+      try { const r = await fetch('/api/direct/status'); if (r.ok) st = await r.json(); } catch {}
+      const p = this._dPos || (this.el ? this.el.currentTime : 0) || 0;
+      const j = (st && st.path === this.current.path) ? await this._bitCmd('resume') : await this._bitPlay(this.current, p);
+      if (j) { this._dStamp = performance.now(); this._dPlaying = true; this.playing = true; }
+      Bus.emit('track'); return;
+    }
     await this.ensure();
     this.playing = true;
     if (this.current?.src === 'file') {
@@ -455,17 +462,24 @@ export const Player = {
   },
   async bitEnable(){
     const t = this.current;
+    const wasPlaying = !!(this.el && !this.el.paused);
     const p = (t && t.src === 'file' && this.el) ? (this.el.currentTime || 0) : 0;
     if (this.el) this.el.pause();
     this._dPos = p; this._dStamp = performance.now(); this._dPlaying = false;
-    if (t && t.src === 'file') { if (await this._bitPlay(t, p)) this.playing = true; Bus.emit('track'); }
-    else this._bitPollStart();
+    if (t && t.src === 'file') {
+      if (t.dur) this._dDur = t.dur;
+      if (wasPlaying) { if (await this._bitPlay(t, p)) this.playing = true; }
+      else this.playing = false;
+      this._bitPollStart();
+      Bus.emit('track');
+    } else this._bitPollStart();
   },
   async bitDisable(){
     this._bitPollStop();
     this._bitBusy = true;
     let p = this._dPos || 0;
-    try { const r = await fetch('/api/direct/status'); if (r.ok) { const j = await r.json(); if (j && isFinite(j.position)) p = j.position; } } catch {}
+    let wasPlaying = this._dPlaying;
+    try { const r = await fetch('/api/direct/status'); if (r.ok) { const j = await r.json(); if (j && isFinite(j.position)) p = j.position; wasPlaying = !!j.playing; } } catch {}
     await this._bitCmd('stop');
     this._dPlaying = false; this._dPos = p;
     const t = this.current;
@@ -476,9 +490,9 @@ export const Player = {
       if (url && el.getAttribute('src') !== url) { el.src = url; el.load(); }
       if (el.getAttribute('src')) {
         await this._seekEl(p);
-        this.playing = true;
-        el.play().catch(() => {});
-      } else { await this.playTrack(t); this.seek(p); }
+        if (wasPlaying) { this.playing = true; el.play().catch(() => {}); }
+        else this.playing = false;
+      } else { await this.playTrack(t); if (wasPlaying) this.seek(p); else this.pause(); }
       Bus.emit('track');
     }
     this._bitBusy = false;

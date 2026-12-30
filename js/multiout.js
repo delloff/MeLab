@@ -65,8 +65,12 @@ async function selectOut(i){
       if (ctx.state === 'suspended') await ctx.resume();
     } catch (e) { console.error('[MeLab] setSinkId failed:', e); }
   }
+  const nm = nameFor(i);
   postDefault(i);
-  if (bitOn && Player.current && Player.current.src === 'file') Player.bitSwitch(nameFor(i));
+  if (bitOn && Player.current && Player.current.src === 'file') {
+    if (Player.playing) Player.bitSwitch(nm);
+    else fetch('/api/direct/device', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nm }) }).catch(() => {});
+  }
 }
 
 function setSink(i, id, label){

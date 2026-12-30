@@ -315,6 +315,12 @@ def stop():
         _st.update({'playing': False, 'ended': False, 'error': '', 'position': 0.0})
     return {'ok': True}
 
+def set_device(name):
+    with _lock:
+        if not _st['playing']:
+            _st['device'] = name or ''
+        return {'ok': True, 'device': _st['device']}
+
 def status():
     with _lock:
         return dict(_st)
