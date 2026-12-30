@@ -2,6 +2,7 @@ python/
 roots.json
 library.json
 library.json.tmp
+library.json.prev
 covers/
 tools/
 __pycache__/
