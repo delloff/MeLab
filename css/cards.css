@@ -183,8 +183,8 @@
 
 /* --- точки-разделители на странице альбома --- */
 .album-meta .dot-sep{width:4px;height:4px;border-radius:50%;background:var(--dim);flex:none;align-self:center;margin-top:2px}
-.album-folder-btn{display:inline-flex;padding:0;margin-left:8px;border:none;background:none;color:inherit;opacity:.78;cursor:pointer}
-.album-folder-btn svg{width:17px;height:17px;stroke-width:1.9}
+.album-folder-btn{display:inline-flex;padding:0;margin-left:8px;border:none;background:none;color:inherit;opacity:.78;cursor:pointer;position:relative;top:1px}
+.album-folder-btn svg{width:17px;height:17px;stroke-width:1.2}
 
 /* --- YouTube: иконка клипа в строке трека --- */
 .t-video-slot{width:64px;height:22px;display:inline-flex;align-items:center;justify-content:flex-start;flex:none;line-height:0}

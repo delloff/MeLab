@@ -117,7 +117,7 @@ export const pages = {
         <div class="page-sub" style="margin:0">${this.relLabel(a.kind).toUpperCase()}</div>
         <h1>${esc(a.title)}</h1>
         <span class="by" data-act="goto" data-h="#/artist/${a.artist}">${esc(ar?.name || '')}</span>
-        <div class="album-meta"><span>${a.year || '—'}</span><span class="dot-sep"></span><span>${esc(a.genre || '')}</span><span class="dot-sep"></span><span>${tracks.length} треков</span><span class="dot-sep"></span><span>${fmt(total)}</span><span class="dot-sep"></span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span><button type="button" class="album-folder-btn" data-act="open-folder" data-id="${a.id}" title="Открыть папку альбома">${I.folder}</button></div>
+        <div class="album-meta"><span>${a.year || '—'}</span><span class="dot-sep"></span><span>${esc(a.genre || '')}</span><span class="dot-sep"></span><span>${tracks.length} треков</span><span class="dot-sep"></span><span>${fmt(total)}</span><span class="dot-sep"></span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span><button type="button" class="album-folder-btn" data-act="open-folder" data-id="${a.id}" title="Открыть папку альбома">${I.folderClosed}</button></div>
         ${this.albumRateRow(a)}
         ${this.albumTagEditor(a)}
         <div class="album-actions">
