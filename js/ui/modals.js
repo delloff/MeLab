@@ -96,16 +96,20 @@ export const modals = {
         if (canWrite) {
           const toWrite = siblings.filter(tr => Files.canWriteTags(tr.fid));
           if (toWrite.length) {
-            let ok = 0;
+            let ok = 0, fail = 0, denied = false;
             for (const tr of toWrite) {
               const trAl = albumOf(tr), trAr = trAl && artistOf(trAl);
               const wp = { title: tr.title, no: tr.no, album: trAl?.title || '', artist: trAr?.name || '' };
               if (yearAll) wp.year = newYear; else wp.year = tr.year;
               if (genreAll) wp.genre = newGenre; else wp.genre = tr.genre;
               if (albumAll && newAlbum) wp.album = newAlbum;
-              try { await Files.writeTags(tr.fid, wp); ok++ } catch {}
+              try { await Files.writeTags(tr.fid, wp); ok++ }
+              catch (e) { fail++; if (/errno 13|permission denied|access is denied|отказано в доступе/i.test(String(e.message || e))) denied = true; }
             }
             if (ok) this.toast(`Применено к ${ok} трекам альбома`, 'ok');
+            if (fail) this.toast(denied
+              ? `Файлов не обновлено: ${fail}. Возможно «Только чтение» — сними галку в свойствах файлов (можно у всей папки), либо файл занят плеером: пауза и повтори.`
+              : `Файлов не обновлено: ${fail} — подробности в логе сервера.`, 'err');
           }
         }
       }
@@ -114,7 +118,12 @@ export const modals = {
           const tags = { title: newTitle, no: newNo, year: newYear, genre: newGenre, album: newAlbum, artist: newArtist };
           await Files.writeTags(t.fid, tags);
           this.toast('Сохранено в базу и файл', 'ok');
-        } catch (e) { this.toast('В базу сохранено, файл не обновлён: ' + e.message, 'err') }
+        } catch (e) {
+          const m = String(e.message || e);
+          if (/errno 13|permission denied|access is denied|отказано в доступе/i.test(m))
+            this.toast('В базу сохранено, но файл не обновлён: нет доступа на запись. Проверь свойства файла — сними «Только чтение». Если трек играет — поставь на паузу и сохрани снова.', 'err');
+          else this.toast('В базу сохранено, файл не обновлён: ' + m, 'err');
+        }
       } else {
         this.toast('Сохранено в базу', 'ok');
       }
