@@ -145,6 +145,14 @@ export const events = {
         case 'pl-remove': stop(); removeFromPl(t.dataset.pl, +t.dataset.idx); break;
         case 'track-pl': stop(); this.plPickModal([id]); break;
         case 'album-pl': stop(); this.plPickModal(DB.tracks.filter(x => x.album === id).map(x => x.id)); break;
+        case 'open-folder': { stop();
+          const list = DB.tracks.filter(x => x.album === id);
+          const p = list[0]?.path || '';
+          if (!p) { this.toast('У альбома нет пути к файлу', 'info'); break }
+          fetch('/api/open-folder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p }) })
+            .then(async r => { if (!r.ok) { const j = await r.json().catch(() => ({})); this.toast('Не удалось открыть папку: ' + (j.error || r.status), 'err'); } })
+            .catch(() => this.toast('Сервер не отвечает — запусти start.bat', 'err'));
+          break }
         case 'album-writetags': { stop(); const list = DB.tracks.filter(x => x.album === id && Files.canWriteTags(x.fid));
           if (!list.length) { this.toast('Нет треков для записи', 'info'); break }
           this.toast(`Записываю теги в ${list.length} файлов…`, 'info');

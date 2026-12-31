@@ -213,6 +213,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ps=body.get('paths') or []
             out=[p for p in ps if isinstance(p,str) and not os.path.isfile(p)]
             return self._json(out)
+        if u.path=='/api/open-folder':
+            ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
+            p=(body.get('path') or '').strip().strip('"')
+            if not p or not allowed(p) or not (os.path.isfile(p) or os.path.isdir(p)):
+                return self._json({'error':'Путь не найден или не разрешён'},403)
+            try:
+                if os.path.isfile(p): subprocess.Popen(['explorer', '/select,', os.path.normpath(p)])
+                else: os.startfile(os.path.normpath(p))
+                return self._json({'ok':True})
+            except Exception as e:
+                return self._json({'error':str(e)},500)
         if u.path=='/api/writetags':
             ln=int(self.headers.get('Content-Length',0)); body=json.loads(self.rfile.read(ln) or b'{}')
             p=body.get('path',''); fmt=body.get('fmt',''); tags=body.get('tags') or {}

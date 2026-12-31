@@ -117,7 +117,7 @@ export const pages = {
         <div class="page-sub" style="margin:0">${this.relLabel(a.kind).toUpperCase()}</div>
         <h1>${esc(a.title)}</h1>
         <span class="by" data-act="goto" data-h="#/artist/${a.artist}">${esc(ar?.name || '')}</span>
-        <div class="album-meta"><span>${a.year || '—'}</span><span class="dot-sep"></span><span>${esc(a.genre || '')}</span><span class="dot-sep"></span><span>${tracks.length} треков</span><span class="dot-sep"></span><span>${fmt(total)}</span><span class="dot-sep"></span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span></div>
+        <div class="album-meta"><span>${a.year || '—'}</span><span class="dot-sep"></span><span>${esc(a.genre || '')}</span><span class="dot-sep"></span><span>${tracks.length} треков</span><span class="dot-sep"></span><span>${fmt(total)}</span><span class="dot-sep"></span><span>${tracks[0]?.fmt?.toUpperCase() || ''}</span><button class="album-open-folder" data-act="open-folder" data-id="${a.id}" title="Открыть папку альбома"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.4.6L11.8 7H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button></div>
         ${this.albumRateRow(a)}
         ${this.albumTagEditor(a)}
         <div class="album-actions">
