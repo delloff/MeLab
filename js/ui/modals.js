@@ -79,6 +79,7 @@ export const modals = {
       const newGenre = $('#ed-genre').value.trim();
       const newAlbum = $('#ed-album').value.trim();
       const newArtist = $('#ed-artist').value.trim();
+      const tagsChanged = newTitle !== t.title || newNo !== (t.no || 0) || newYear !== (t.year || 0) || newGenre !== (t.genre || '') || (al && newAlbum !== al.title) || (ar && newArtist !== ar.name);
       patchTrack(t.id, { title: newTitle, no: newNo, year: newYear, genre: newGenre, video: $('#ed-video').value.trim() });
       if (al && newAlbum && newAlbum !== al.title) renameAlbum(al.id, { title: newAlbum });
       if (ar && newArtist && newArtist !== ar.name) renameArtist(ar.id, newArtist);
@@ -96,7 +97,7 @@ export const modals = {
         if (canWrite) {
           const toWrite = siblings.filter(tr => Files.canWriteTags(tr.fid));
           if (toWrite.length) {
-            let ok = 0, fail = 0, denied = false;
+            let ok = 0, fail = 0;
             for (const tr of toWrite) {
               const trAl = albumOf(tr), trAr = trAl && artistOf(trAl);
               const wp = { title: tr.title, no: tr.no, album: trAl?.title || '', artist: trAr?.name || '' };
@@ -104,25 +105,23 @@ export const modals = {
               if (genreAll) wp.genre = newGenre; else wp.genre = tr.genre;
               if (albumAll && newAlbum) wp.album = newAlbum;
               try { await Files.writeTags(tr.fid, wp); ok++ }
-              catch (e) { fail++; if (/errno 13|permission denied|access is denied|отказано в доступе/i.test(String(e.message || e))) denied = true; }
+              catch { fail++; }
             }
             if (ok) this.toast(`Применено к ${ok} трекам альбома`, 'ok');
-            if (fail) this.toast(denied
-              ? `Файлов не обновлено: ${fail}. Возможно «Только чтение» — сними галку в свойствах файлов (можно у всей папки), либо файл занят плеером: пауза и повтори.`
-              : `Файлов не обновлено: ${fail} — подробности в логе сервера.`, 'err');
+            if (fail) this.toast(`Файлов не обновлено: ${fail} — возможно, файлы заняты плеером. Поставь на паузу и повтори.`, 'err');
           }
         }
       }
-      if (canWrite && $('#ed-write').checked) {
+      if (canWrite && $('#ed-write').checked && tagsChanged) {
         try {
           const tags = { title: newTitle, no: newNo, year: newYear, genre: newGenre, album: newAlbum, artist: newArtist };
           await Files.writeTags(t.fid, tags);
           this.toast('Сохранено в базу и файл', 'ok');
         } catch (e) {
           const m = String(e.message || e);
-          if (/errno 13|permission denied|access is denied|отказано в доступе/i.test(m))
-            this.toast('В базу сохранено, но файл не обновлён: нет доступа на запись. Проверь свойства файла — сними «Только чтение». Если трек играет — поставь на паузу и сохрани снова.', 'err');
-          else this.toast('В базу сохранено, файл не обновлён: ' + m, 'err');
+          this.toast(/errno 13|permission|denied/i.test(m)
+            ? 'В базу сохранено, файл не обновлён: он занят другой программой — поставь трек на паузу и повтори.'
+            : 'В базу сохранено, файл не обновлён: ' + m, 'err');
         }
       } else {
         this.toast('Сохранено в базу', 'ok');

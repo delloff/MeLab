@@ -221,6 +221,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if fmt not in ('mp3','flac','m4a','mp4','aac'):
                 return self._json({'error':'Формат не поддерживается: '+str(fmt)},400)
             try:
+                if not os.access(p, os.W_OK): os.chmod(p, os.stat(p).st_mode | 0o200)
+            except Exception: pass
+            try:
                 tagwrite.write_tags(p, tags, fmt)
                 return self._json({'ok':True,'path':p})
             except Exception as e:
